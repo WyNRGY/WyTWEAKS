@@ -345,6 +345,10 @@ static class Tests
         Runner.Undo(three, new Backup());
         Check("and then it is", State() == state && !new Backup().Has("scheduling"));
 
+        pc["throttle"] = "7";
+        Check("a value from another app that can't be put back is left alone", t.First(x => x.Id == "throttle").WhyNot() == "Another app changed this");
+        pc.Remove("throttle");
+
         // Windows says yes but keeps the old value, like a PC managed by a school does.
         Machine.WriteSystem = v => { };
         r = Runner.Apply(new[] { updates }, new Backup());

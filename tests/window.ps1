@@ -31,7 +31,7 @@ function Push-AndWait($id, $done) {
     if (-not $said) { "      but the window says: $((Find-Control 'Status').Current.Name)" }
 }
 function Open-Page($id) { (Find-Control $id).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 500 }
-function Switch-Box($id) { (Find-Control $id).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep -Milliseconds 300 }
+function Switch-Box($id) { if (-not (Find-Control $id).Current.IsEnabled) { throw "'$id' can't be ticked" }; (Find-Control $id).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep -Milliseconds 300 }
 function Save-Screen($file) {
     $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds
     $b = New-Object Drawing.Bitmap $s.Width, $s.Height

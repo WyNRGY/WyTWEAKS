@@ -50,7 +50,9 @@ $pcie = '501a4d13-42af-4429-9fd1-a8218c268e20', 'ee12f906-d277-404b-b6da-e5fa1a5
 powercfg /setactive $balanced
 foreach ($plan in $balanced, $high) { powercfg /setacvalueindex $plan $usb[0] $usb[1] 1; powercfg /setacvalueindex $plan $pcie[0] $pcie[1] 1 }
 
-# Settings for the whole PC. These stay as GitHub's machine has them until the app changes them.
+# Settings for the whole PC. These stay as GitHub's machine has them until the app changes them,
+# except for Fast Startup: that is off on servers and on for normal people.
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' HiberbootEnabled 1 -Type DWord
 $deep = [ordered]@{
     'gpu' = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers', 'HwSchMode', 2
     'updates' = 'SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization', 'DODownloadMode', 0

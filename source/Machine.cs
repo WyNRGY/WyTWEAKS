@@ -214,7 +214,13 @@ namespace WyTweaks
         // Version 1.2 saved GPU scheduling as "value".
         static string Item(string setting) { return setting == "gpu" ? "value" : setting; }
 
-        public override string WhyNot() { return Settings.Length == 0 ? "Not with this network card" : Blocker == null ? null : Blocker(); }
+        public override string WhyNot()
+        {
+            if (Settings.Length == 0) return "Not with this network card";
+            // A value that isn't on the list couldn't be put back later, so it stays as it is.
+            if (Settings.Any(s => !SystemSettings.Known(s + "=" + Machine.ReadSystem(s)))) return "Another app changed this";
+            return Blocker == null ? null : Blocker();
+        }
         public override bool IsOn() { return On != null ? On() : Settings.All(s => Machine.ReadSystem(s) == Value); }
         public override void Apply(Backup b) { Must(ApplyAll(new List<SystemTweak> { this }, b)); }
         public override void Undo(Backup b) { Must(UndoAll(new List<SystemTweak> { this }, b)); }
