@@ -1,17 +1,21 @@
 # Builds an older WyTWEAKS, opens it, presses "Update now" and checks that it became the new one.
 #   -Site  where it looks for updates, -Want  the SHA-256 the exe must have afterwards
-param([string]$Site, [string]$Want)
+#   -From  a version that is already out, like 1.1.0: uses that exe instead of building one
+param([string]$Site, [string]$Want, [string]$From = '1.0.1')
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Only runs on GitHub Actions.' }
 . "$PSScriptRoot\window.ps1"
 $root = Split-Path $PSScriptRoot
-$dir = "$root\out\update"
+$dir = "$root\out\update-$From"
 New-Item -ItemType Directory -Force $dir | Out-Null
 $exe = "$dir\WyTWEAKS.exe"
+if ($From -ne '1.0.1') { Invoke-WebRequest "https://github.com/WyNRGY/WyTWEAKS/releases/download/v$From/WyTWEAKS.exe" -OutFile $exe -UseBasicParsing }
+else {
 $info = (Get-Content "$root\source\Info.cs" -Raw) -replace '"\d+\.\d+\.\d+\.0"', '"1.0.1.0"' -replace 'https://github.com/WyNRGY/WyTWEAKS/releases/', $Site
 Set-Content "$dir\Info.cs" $info -Encoding utf8
 & "$root\source\build.ps1" -Out $exe -Info "$dir\Info.cs" | Out-Null
-Check 'started from version 1.0.1' ((Get-Item $exe).VersionInfo.FileVersion -eq '1.0.1.0')
+}
+Check "started from version $From" ((Get-Item $exe).VersionInfo.FileVersion -eq "$From.0")
 
 $old = Start-Process $exe -PassThru
 $script:win = Get-Window $old

@@ -101,6 +101,9 @@ jobs:
       - name: Update from GitHub
         shell: powershell
         run: ./tests/update.ps1 -Site 'https://github.com/WyNRGY/WyTWEAKS/releases/' -Want (Get-Content app/update.txt)[1]
+      - name: Update the real 1.1 from GitHub
+        shell: powershell
+        run: ./tests/update.ps1 -Site 'https://github.com/WyNRGY/WyTWEAKS/releases/' -Want (Get-Content app/update.txt)[1] -From 1.1.0
       - name: Take the release back
         if: failure()
         shell: bash
