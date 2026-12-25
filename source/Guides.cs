@@ -1,5 +1,7 @@
-// Step-by-step help for the things an app can't or shouldn't change by itself.
+// Step-by-step help for the things an app can't or shouldn't finish by itself.
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Microsoft.Win32;
 
@@ -10,6 +12,7 @@ namespace WyTweaks
         public string Id, Title, Why, Note, ActionLabel, ActionUri;
         public string[] Steps;
         public bool Numbered = true;
+        public bool Bios;       // has the button that restarts into the BIOS
     }
 
     public static class Guides
@@ -18,36 +21,18 @@ namespace WyTweaks
         {
             string maker = BoardMaker();
             List<Guide> g = new List<Guide>();
+            List<string> ram = new List<string>();
+            if (Machine.HasUefi()) ram.Add("Press the button below. Your PC restarts right away and opens the BIOS");
+            else ram.Add("Restart and keep tapping " + BiosKey(maker) + " as soon as the screen goes black" + (maker == null ? "" : ". Your PC or board is from " + maker));
+            ram.AddRange(BiosSteps());
+            ram.Add("Wait. The first start can stay black for a few minutes while the PC tests the RAM");
+            if (Machine.HasUefi()) ram.Add("WyTWEAKS opens by itself and tells you if it worked");
             g.Add(new Guide
             {
                 Id = "ram", Title = "Run your RAM at full speed",
-                Why = "New RAM often runs slower than the box says until you switch on EXPO or XMP",
-                Steps = new[]
-                {
-                    "Restart and keep tapping " + BiosKey(maker) + " as soon as the screen goes black" + (maker == null ? "" : ". Your PC or board is from " + maker),
-                    ProfileHint(maker),
-                    "Pick Profile 1",
-                    "Save and exit, usually with F10",
-                    "Wait. The first start can stay black for a few minutes while the PC tests the RAM"
-                },
-                Note = "If it won't start or crashes later, go back and switch the profile off. If Windows asks for a BitLocker key, " +
-                       "it's on account.microsoft.com under Devices. Can't get in with the key? Open recovery settings, then Advanced startup, " +
-                       "Troubleshoot, Advanced options, UEFI Firmware Settings.",
-                ActionLabel = "Open recovery settings", ActionUri = "ms-settings:recovery"
-            });
-            g.Add(new Guide
-            {
-                Id = "monitor", Title = "Set your monitor to its highest Hz",
-                Why = "Windows often leaves a new monitor on 60 Hz",
-                Steps = new[] { "Open display settings and click Advanced display", "Pick the highest number at Choose a refresh rate", "Not in the list? Use DisplayPort, or the cable that came with the monitor" },
-                ActionLabel = "Open display settings", ActionUri = "ms-settings:display-advanced"
-            });
-            g.Add(new Guide
-            {
-                Id = "rendering", Title = "Fortnite's Performance mode",
-                Why = "Usually the biggest FPS win inside the game",
-                Steps = new[] { "In Fortnite, open Settings, then Video", "Set Rendering Mode to Performance", "Set Meshes to Low and 3D Resolution to 100%", "Press Apply and restart the game" },
-                Note = "Still low on FPS? Lower 3D Resolution 10% at a time."
+                Why = "New RAM often runs slower than the box says until you switch on EXPO or XMP. Only the BIOS can do that",
+                Steps = ram.ToArray(), Bios = Machine.HasUefi(),
+                Note = "If it won't start or crashes later, go back and switch the profile off. " + BitLocker
             });
             g.Add(new Guide
             {
@@ -60,36 +45,17 @@ namespace WyTweaks
                     "In Fortnite, open Settings, then Game, and pick the Matchmaking Region with the lowest ping",
                     "Pause downloads and streams on the same connection"
                 },
-                ActionLabel = "Open network settings", ActionUri = "ms-settings:network"
+                ActionLabel = "Open the Wi-Fi list", ActionUri = "ms-availablenetworks:"
             });
             g.Add(new Guide
             {
                 Id = "driver", Title = "Update your graphics driver",
                 Why = "New Fortnite seasons often come with a driver made for them",
                 Steps = Checkup.HasNvidia()
-                    ? new[] { "Open the NVIDIA App, or get it from nvidia.com", "Go to Drivers and install the newest Game Ready driver", "Restart the PC" }
-                    : new[] { "Open your graphics card's own app: AMD Software, or Intel Graphics Software", "Install the newest driver it offers", "Restart the PC" },
-                Note = "The first matches after a driver update can stutter while the game rebuilds its shaders. That goes away."
-            });
-            if (Checkup.HasNvidia())
-                g.Add(new Guide
-                {
-                    Id = "nvidia", Title = "NVIDIA settings for Fortnite",
-                    Why = "Keeps the card at full speed only while you play",
-                    Steps = new[]
-                    {
-                        "Open the NVIDIA App, go to Graphics and pick Fortnite",
-                        "Set Power management mode to Prefer maximum performance",
-                        "Leave Vertical sync on Use the 3D application setting",
-                        "Leave Low latency mode alone. Reflex in the game already does that job"
-                    }
-                });
-            g.Add(new Guide
-            {
-                Id = "gpu-scheduling", Title = "Try GPU scheduling",
-                Why = "Helps some PCs, does nothing on others, so compare before and after",
-                Steps = new[] { "Open graphics settings", "Look for Hardware-accelerated GPU scheduling, on Windows 11 under Advanced graphics settings", "Switch it on, restart and play a few matches", "Not better? Switch it off again" },
-                ActionLabel = "Open graphics settings", ActionUri = "ms-settings:display-advancedgraphics"
+                    ? new[] { "Open the NVIDIA App with the button below", "Go to Drivers and install the newest Game Ready driver", "Restart the PC" }
+                    : new[] { "Open your graphics card's own app with the button below", "Install the newest driver it offers", "Restart the PC" },
+                Note = "The first matches after a driver update can stutter while the game rebuilds its shaders. That goes away.",
+                ActionLabel = DriverApp()[0], ActionUri = DriverApp()[1]
             });
             g.Add(new Guide
             {
@@ -119,6 +85,24 @@ namespace WyTweaks
             return g;
         }
 
+        public const string BitLocker = "If Windows asks for a BitLocker key afterwards, it's on account.microsoft.com under Devices.";
+
+        public static string[] BiosSteps()
+        {
+            return new[] { ProfileHint(BoardMaker()), "Pick Profile 1", "Save and exit, usually with F10" };
+        }
+
+        /// <summary>The app that updates the graphics driver: what the button says and what it opens.</summary>
+        public static string[] DriverApp()
+        {
+            string programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string nvidia = Path.Combine(programs, @"NVIDIA Corporation\NVIDIA App\CEF\NVIDIA App.exe"), amd = Path.Combine(programs, @"AMD\CNext\CNext\RadeonSoftware.exe");
+            if (Checkup.HasNvidia()) return File.Exists(nvidia) ? new[] { "Open the NVIDIA App", nvidia } : new[] { "Get the NVIDIA App", "https://www.nvidia.com/en-us/software/nvidia-app/" };
+            if (Checkup.Gpus.Any(n => n.IndexOf("Intel", StringComparison.OrdinalIgnoreCase) < 0))
+                return File.Exists(amd) ? new[] { "Open AMD Software", amd } : new[] { "Get AMD Software", "https://www.amd.com/en/support/download/drivers.html" };
+            return new[] { "Get Intel's driver app", "https://www.intel.com/content/www/us/en/support/detect.html" };
+        }
+
         static string BoardMaker()
         {
             using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS"))
@@ -131,7 +115,7 @@ namespace WyTweaks
                     { "ASUS", "ASUS" }, { "Micro-Star", "MSI" }, { "ASRock", "ASRock" }, { "NZXT", "NZXT" }, { "Gigabyte", "Gigabyte" }
                 };
                 for (int i = 0; i < known.GetLength(0); i++)
-                    if (all.IndexOf(known[i, 0], System.StringComparison.OrdinalIgnoreCase) >= 0) return known[i, 1];
+                    if (all.IndexOf(known[i, 0], StringComparison.OrdinalIgnoreCase) >= 0) return known[i, 1];
                 return null;
             }
         }

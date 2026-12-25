@@ -236,5 +236,19 @@
         </DockPanel>
       </Border>
     </Grid>
+
+    <!-- One question at a time, over everything else -->
+    <Grid x:Name="AskLayer" Grid.ColumnSpan="2" Background="#D90B1233" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+      <Border Background="{StaticResource Panel}" CornerRadius="12" Padding="32,28" Width="560" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel>
+          <TextBlock x:Name="AskTitle" Style="{StaticResource Title}" FontSize="30" TextWrapping="Wrap"/>
+          <StackPanel x:Name="AskBody" Margin="0,12,0,24"/>
+          <DockPanel LastChildFill="False">
+            <Button x:Name="AskYes" DockPanel.Dock="Right" Style="{StaticResource Primary}"/>
+            <Button x:Name="AskNo" DockPanel.Dock="Right" Style="{StaticResource Secondary}" Margin="0,0,16,0"/>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
   </Grid>
 </Window>

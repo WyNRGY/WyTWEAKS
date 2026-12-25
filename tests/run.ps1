@@ -75,9 +75,20 @@ Check 'mouse and keyboard' (Has $on 'Mouse\MouseSpeed = 0', 'Mouse\MouseThreshol
 Check 'Windows looks and ads' (Has $on 'Personalize\EnableTransparency = 0', 'WindowMetrics\MinAnimate = 0', 'Advanced\TaskbarAnimations = 0', 'ContentDeliveryManager\SilentInstalledAppsEnabled = 0', 'ContentDeliveryManager\SoftLandingEnabled = 0')
 Check 'power plan, and USB only in the plan that is used' (Has $on "plan = $high", 'usb = 0x00000001', 'usb = 0x00000000')
 Check 'optional things stay off' (Has $on 'PushNotifications\ToastEnabled = (none)', 'Run\TestApp = (none)')
-Check 'fortnite: fullscreen, no vsync, no limit, low shadows' (@(Select-String $cfg -Pattern '^(FullscreenMode=0|bUseVSync=False|FrameRateLimit=0.000000|sg.ShadowQuality=0)\s*$').Count -eq 4)
+Check 'fortnite: fullscreen, no vsync, no limit, low shadows, Performance mode' (@(Select-String $cfg -Pattern '^(FullscreenMode=0|bUseVSync=False|FrameRateLimit=0.000000|sg.ShadowQuality=0|PreferredFeatureLevel=es31)\s*$').Count -eq 5)
 Check '--undo reports success' ((Start-App '--undo') -eq 0)
 Check 'everything is exactly as before' ((Get-State) -eq $before)
+
+# The part that needs permission. GitHub's machines say yes to that by themselves.
+$gpuKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'
+function Get-Scheduling { (Get-ItemProperty $gpuKey).HwSchMode }
+function Start-Admin($arguments) { (Start-Process $exe $arguments -Verb RunAs -PassThru -Wait).ExitCode }
+$old = Get-Scheduling
+"GPU scheduling before: $(if ($null -eq $old) { 'none' } else { $old })"
+Check 'GPU scheduling can be switched with permission' ((Start-Admin '--admin-gpu 2') -eq 0 -and (Get-Scheduling) -eq 2)
+Check 'the admin part refuses a value it does not know' ((Start-Admin '--admin-gpu 9') -eq 2 -and (Get-Scheduling) -eq 2)
+Check 'and it can be taken out again' ((Start-Admin '--admin-gpu none') -eq 0 -and $null -eq (Get-Scheduling))
+if ($null -ne $old) { [void](Start-Admin "--admin-gpu $old") }
 
 '== 3. Someone who already uses version 1.0'
 Invoke-WebRequest https://github.com/WyNRGY/WyTWEAKS/releases/download/v1.0.0/WyTWEAKS.zip -OutFile "$out\v1.zip" -UseBasicParsing
@@ -114,12 +125,25 @@ Push-AndWait 'UndoButton' 'Undid'
 Check 'Undo everything puts it all back' ((Get-State) -eq $before)
 Check 'and unticks the startup app' ((Find-Control 'TestApp').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'Off')
 Open-Page 'PcTab'
+Check 'the check-up offers to turn Performance mode on' ($null -ne (Wait-Until 20 { Find-Control 'Turn it on' }))
+Push-AndWait 'Turn it on' 'Applied 1 tweak.'
+Check 'and one click does it' (@(Select-String $cfg -Pattern '^PreferredFeatureLevel=es31\s*$').Count -eq 1)
+Check 'then the check-up is happy' ($null -ne (Wait-Until 20 { Find-Control 'Performance mode is on.' }))
 Save-Screen "$out\window-pc.png"
+Push-AndWait 'UndoButton' 'Undid'
+Check 'and it can be undone' ((Get-State) -eq $before)
 Open-Page 'GuidesTab'
 $ram = Find-Control 'Run your RAM at full speed'
 $ram.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep 1
 Check 'the steps open inside the app' ($null -ne (Find-Control 'Pick Profile 1'))
 Save-Screen "$out\window-guide.png"
+if (Find-Control 'Restart into the BIOS') {
+    Push-Button 'Restart into the BIOS'
+    Check 'the BIOS restart asks first' ($null -ne (Find-Control 'AskNo'))
+    Save-Screen "$out\window-bios.png"
+    Push-Button 'AskNo'
+    Check 'Not now does nothing' ($null -eq (Find-Control 'AskNo') -and -not (Test-Path "$data\ram-before.txt"))
+} else { 'This machine has an old BIOS, so there is no button to press.' }
 
 '== 5. The desktop icon'
 Push-Button 'DesktopButton'

@@ -32,6 +32,12 @@ namespace WyTweaks
             });
             all.Add(new FortniteTweak
             {
+                Id = "fn-perf", Title = "Performance mode",
+                Detail = "The biggest FPS win in the game. Fortnite looks simpler. For even more, set Meshes to Low in its video settings",
+                Wanted = Fortnite.Performance
+            });
+            all.Add(new FortniteTweak
+            {
                 Id = "fn-low", Title = "Low graphics",
                 Detail = "Shadows, effects, post processing, grass and motion blur off",
                 Wanted = Fortnite.Set("bMotionBlur=False", "bShowGrass=False", "bUseNanite=False",
@@ -44,6 +50,14 @@ namespace WyTweaks
                 Detail = "Less delay between your click and the shot. Also turns off frame generation, which adds delay",
                 Wanted = Fortnite.Set("LatencyTweak2=2", "bEnableDLSSFrameGeneration=False"),
                 Blocker = () => Checkup.HasNvidia() ? null : "Needs an NVIDIA card"
+            });
+            all.Add(new CallTweak
+            {
+                Id = "nvidia", Group = Groups.Fortnite, Title = "Graphics card at full speed",
+                Detail = "NVIDIA's Prefer maximum performance, only while Fortnite is open",
+                Blocker = () => Checkup.HasNvidia() && Machine.ReadNvidia() != null ? null : "Needs an NVIDIA card",
+                Read = () => Machine.ReadNvidia(), Write = v => Machine.WriteNvidia(v),
+                Want = () => Nvidia.Max, On = () => Machine.ReadNvidia() == Nvidia.Max
             });
             all.Add(new FortniteTweak
             {
@@ -96,6 +110,14 @@ namespace WyTweaks
             }
 
             // ---------------------------------------------------------- Windows
+            all.Add(new CallTweak
+            {
+                Id = "hz", Group = Groups.Windows, Title = "Monitor at its highest Hz", NeedsYou = true,
+                Detail = "Windows often leaves a new monitor on 60 Hz. You check the picture before it stays",
+                Blocker = () => Machine.Mode().Hz > 1 ? null : "Not on this PC",
+                Read = () => Machine.Mode().Hz.ToString(), Write = v => Machine.SetHz(int.Parse(v)),
+                Want = () => Machine.BestHz().ToString(), On = () => Machine.BestHz() <= Machine.Mode().Hz + 1
+            });
             all.Add(new PowerPlanTweak());
             all.Add(new UsbPowerTweak());
             all.Add(Reg("gamemode", Groups.Windows, "Game Mode",
@@ -156,6 +178,14 @@ namespace WyTweaks
                 Number(Ads, "SoftLandingEnabled", 0, false), Number(Ads, "SubscribedContent-338388Enabled", 0, false),
                 Number(Ads, "SubscribedContent-338389Enabled", 0, false)));
 
+            all.Add(Optional(new CallTweak
+            {
+                Id = "scheduling", Group = Groups.Windows, Title = "GPU scheduling", Restart = true,
+                Detail = "Helps some PCs, does nothing on others. Windows asks for permission, and it counts after a restart",
+                Blocker = () => Machine.Scheduling().Supported ? null : "Not with this graphics card",
+                Read = () => Machine.Scheduling().Saved, Write = v => Machine.WriteScheduling(v), Want = () => "2",
+                On = () => { GpuScheduling g = Machine.Scheduling(); return g.Saved == "2" || (g.Saved == "none" && g.Running); }
+            }));
             all.Add(Optional(Reg("xboxbutton", Groups.Windows, "Xbox button stays in the game",
                 "Pressing it on your controller no longer opens Game Bar",
                 Number(@"Software\Microsoft\GameBar", "UseNexusForGameBarEnabled", 0, false))));

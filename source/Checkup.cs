@@ -1,4 +1,5 @@
-// Looks at the PC and points out what holds FPS or ping back. Reads only, changes nothing.
+// Looks at the PC and points out what holds FPS or ping back. Reads only, changes nothing:
+// it only names the tweak or the button that fixes it.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -14,6 +15,9 @@ namespace WyTweaks
     {
         public string Title, Text;
         public string Guide;    // id of the guide that explains the fix, or "startup" for the Startup page
+        public string FixId, FixLabel;      // the tweak that fixes it, or "bios" to restart into the BIOS
+        public string OpenLabel, OpenWhat;  // a page or program that helps
+        public List<string> Close = new List<string>();     // apps that can be closed from here
         public bool Good;
     }
 
@@ -85,7 +89,24 @@ namespace WyTweaks
             int now = sticks.Min(s => Int(s["ConfiguredClockSpeed"]));
             int type = Int(sticks[0]["SMBIOSMemoryType"]);
             string part = (sticks[0]["PartNumber"] as string ?? "").Trim();
-            return JudgeRam(now, type, part, sticks.Count);
+            Finding f = JudgeRam(now, type, part, sticks.Count);
+            if (f != null && !Machine.HasUefi()) f.FixId = null;
+            return AfterBios(f, BiosTrip.SpeedBefore(), now);
+        }
+
+        public static int RamSpeed()
+        {
+            try { return Query("SELECT ConfiguredClockSpeed FROM Win32_PhysicalMemory").Select(m => Int(m["ConfiguredClockSpeed"])).DefaultIfEmpty(0).Min(); }
+            catch (ManagementException) { return 0; }
+        }
+
+        /// <summary>Right after a trip to the BIOS: says if it worked.</summary>
+        public static Finding AfterBios(Finding f, int before, int now)
+        {
+            if (f == null || before == 0) return f;
+            if (now > before + 50) f.Text = "It worked. " + f.Text.Replace("Runs at " + now, "Runs at " + now + " instead of " + before);
+            else if (!f.Good) f.Text = "Still at " + now + ", so the profile isn't on yet. " + f.Text;
+            return f;
         }
 
         public static Finding JudgeRam(int now, int type, string part, int sticks)
@@ -97,14 +118,14 @@ namespace WyTweaks
             int rated = Regex.Matches(part, @"(?<!\d)\d{4}(?!\d)").Cast<Match>().Select(m => int.Parse(m.Value))
                              .Where(n => n >= low && n <= high).DefaultIfEmpty(0).Max();
 
-            Finding f = new Finding { Title = "RAM speed", Guide = "ram" };
+            Finding f = new Finding { Title = "RAM speed", Guide = "ram", FixId = "bios", FixLabel = "Restart into the BIOS" };
             if (rated > now + 50)
                 f.Text = "Runs at " + now + " but looks rated for " + rated + ". Turn on EXPO or XMP in the BIOS.";
             else if (type == Ddr5 && now < 4800)
                 f.Text = "Runs at " + now + ", slow for DDR5. Turn on EXPO or XMP in the BIOS.";
             else if (type == Ddr4 && now <= 2666 && rated == 0)
                 f.Text = "Runs at " + now + ". If the box says 3000 or more, turn on XMP in the BIOS.";
-            else { f.Good = true; f.Guide = null; f.Text = "Runs at " + now + "."; return f; }
+            else { f.Good = true; f.Guide = f.FixId = null; f.Text = "Runs at " + now + "."; return f; }
             if (type == Ddr5 && sticks >= 4) f.Text += " With 4 sticks, full speed isn't always stable.";
             return f;
         }
@@ -132,7 +153,7 @@ namespace WyTweaks
         {
             string when = made.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
             if ((today - made).TotalDays > 180)
-                return new Finding { Title = "Graphics driver", Text = "Yours is from " + when + ". A newer one can fix stutter and add FPS.", Guide = "driver" };
+                return new Finding { Title = "Graphics driver", Text = "Yours is from " + when + ". A newer one can fix stutter and add FPS.", Guide = "driver", OpenLabel = Guides.DriverApp()[0], OpenWhat = Guides.DriverApp()[1] };
             return new Finding { Title = "Graphics driver", Good = true, Text = "From " + when + "." };
         }
 
@@ -140,21 +161,25 @@ namespace WyTweaks
         {
             System.IO.DriveInfo d = new System.IO.DriveInfo(System.IO.Path.GetPathRoot(Environment.SystemDirectory));
             long free = d.AvailableFreeSpace >> 30;
-            if (free < 20) return new Finding { Title = "Disk space", Text = "Only " + free + " GB left on " + d.Name.TrimEnd('\\') + ". Windows and game updates need room. Aim for 20 GB or more." };
+            if (free < 20) return new Finding { Title = "Disk space", Text = "Only " + free + " GB left on " + d.Name.TrimEnd('\\') + ". Windows and game updates need room. Aim for 20 GB or more.", OpenLabel = "Open Windows' cleanup", OpenWhat = "ms-settings:storagesense" };
             return new Finding { Title = "Disk space", Good = true, Text = free + " GB free." };
         }
 
         static Finding Monitor()
         {
-            int now = Native.CurrentMode().Hz, best = Native.BestHz();
+            int now = Machine.Mode().Hz, best = Machine.BestHz();
             if (now <= 1) return null;
             if (best > now + 1)
                 return new Finding
                 {
                     Title = "Monitor", Text = "Set to " + now + " Hz but can do " + best + " Hz.",
-                    Guide = "monitor"
+                    FixId = "hz", FixLabel = "Set it to " + best + " Hz"
                 };
-            return new Finding { Title = "Monitor", Good = true, Text = "Set to " + now + " Hz, its highest." };
+            return new Finding
+            {
+                Title = "Monitor", Good = true,
+                Text = "Set to " + now + " Hz, its highest." + (now <= 75 ? " Bought a faster one? Use DisplayPort or the cable that came with it." : "")
+            };
         }
 
         static Finding Network()
@@ -172,20 +197,20 @@ namespace WyTweaks
                 Title = "Internet",
                 Text = "On Wi-Fi, " + mbps + " Mbps link. A cable gives the steadiest ping." +
                        (mbps < 150 ? " No cable? Join your router's 5 GHz network." : ""),
-                Guide = "internet"
+                Guide = "internet", OpenLabel = "Open the Wi-Fi list", OpenWhat = "ms-availablenetworks:"
             };
         }
 
         static Finding Rendering()
         {
             string level = Fortnite.RenderingMode();
-            if (level == null) return null;
-            if (level.Equals("es31", StringComparison.OrdinalIgnoreCase))
+            if (level == null && !System.IO.File.Exists(Places.FortniteConfig)) return null;
+            if ("es31".Equals(level, StringComparison.OrdinalIgnoreCase))
                 return new Finding { Title = "Fortnite rendering", Good = true, Text = "Performance mode is on." };
             return new Finding
             {
                 Title = "Fortnite rendering",
-                Text = "Performance mode is off. It gives the most FPS.", Guide = "rendering"
+                Text = "Performance mode is off. It gives the most FPS.", FixId = "fn-perf", FixLabel = "Turn it on"
             };
         }
 
@@ -204,7 +229,7 @@ namespace WyTweaks
                 Title = "Background apps",
                 Text = "Close what you don't need: " +
                        string.Join(", ", big.Select(x => x.Name + " (" + x.Gb.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB)")) + ".",
-                Guide = "startup"
+                Guide = "startup", Close = big.Select(x => x.Name).Where(Apps.HasWindow).ToList()
             };
         }
     }

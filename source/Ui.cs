@@ -11,8 +11,10 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace WyTweaks
 {
@@ -29,15 +31,18 @@ namespace WyTweaks
         readonly TextBlock status, version;
         string specs = "";
         bool busy;
+        Action askedYes, askedNo;
+        readonly DispatcherTimer clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        int left;
 
         // name in the XAML, title, line below it, has the Apply bar
         static readonly string[][] Pages =
         {
             new[] { "Fortnite", "Fortnite", "Changes the game's own settings file. Close Fortnite before you apply", "bar" },
-            new[] { "Windows", "Windows", "Settings that get in the way of games. None of them need admin rights", "bar" },
+            new[] { "Windows", "Windows", "Settings that get in the way of games. Windows asks for permission only where it says so", "bar" },
             new[] { "Startup", "Startup apps", "Tick the apps that shouldn't start together with Windows. You can still open them yourself", "bar" },
-            new[] { "Pc", "Your PC", "", "" },
-            new[] { "Guides", "Guides", "Things only you can change, step by step", "" }
+            new[] { "Pc", "Your PC", "", "bar" },
+            new[] { "Guides", "Guides", "What an app can't finish by itself, step by step", "" }
         };
 
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int value, int size);
@@ -65,11 +70,14 @@ namespace WyTweaks
             }
             apply.Click += delegate
             {
-                List<Tweak> picked = Picked(null).ToList();
-                Change("Applying", "Applied", () => Runner.Apply(picked, backup), () => { });
+                ApplyThese(Picked(null).ToList());
             };
             // Clearing the choices is a fresh start: nothing optional stays ticked.
-            undo.Click += delegate { Change("Undoing", "Undid", () => Runner.Undo(tweaks, backup), () => choice.Clear()); };
+            undo.Click += delegate { Change("Undoing", "Undid", () => Runner.Undo(tweaks, backup), () => choice.Clear(), null); };
+            Find<Button>("AskYes").Click += delegate { Answer(askedYes); };
+            Find<Button>("AskNo").Click += delegate { Answer(askedNo); };
+            Find<Grid>("AskLayer").PreviewKeyDown += (o, e) => { if (e.Key == Key.Escape) { e.Handled = true; Answer(askedNo); } };
+            clock.Tick += delegate { Tick(); };
             desktop.Click += delegate
             {
                 try { DesktopIcon.Add(exe); }
@@ -87,12 +95,17 @@ namespace WyTweaks
             ShowDesktop();
             Show("Fortnite");
             version.Text = "Version " + Updater.Mine;
-            status.Text = justUpdated ? "Updated to version " + Updater.Mine + "." : "Nothing changes until you press Apply, and you can undo all of it.";
+            status.Text = justUpdated ? "Updated to version " + Updater.Mine + "." : "Nothing changes without you, and you can undo every tweak.";
 
             InBackground(() => Checkup.Specs(), (s, error) => { if (error == null) { specs = s; if (Current == "Pc") Open("Pc"); } });
             if (!Places.LiveSystem) return;
-            InBackground(() => Checkup.Run(), (f, error) => { if (error == null) ShowFindings(f); });
+            CheckAgain();
             LookForUpdate();
+        }
+
+        void CheckAgain()
+        {
+            InBackground(() => Checkup.Run(), (f, error) => { if (error == null) ShowFindings(f); });
         }
 
         static object Load(string name)
@@ -182,7 +195,7 @@ namespace WyTweaks
         // -------------------------------------------------------------- tweaks
 
         /// <summary>Applies or undoes without freezing the window. Windows can take a few seconds.</summary>
-        void Change(string doing, string done, Func<List<Outcome>> work, Action then)
+        void Change(string doing, string done, Func<List<Outcome>> work, Action then, Action<List<Outcome>> after)
         {
             if (busy) return;
             busy = true;
@@ -194,10 +207,26 @@ namespace WyTweaks
                 busy = false;
                 then();
                 Refresh();
-                if (error == null) { Say(r, done); return; }
-                status.Text = error.Message;
-                status.Foreground = Brush("Accent");
+                if (Places.LiveSystem) CheckAgain();
+                if (error != null) { Tell(error.Message, true); return; }
+                Say(r, done);
+                if (after != null) after(r);
             });
+        }
+
+        void ApplyThese(List<Tweak> some)
+        {
+            Change("Applying", "Applied", () => Runner.Apply(some, backup), () => { }, r =>
+            {
+                Outcome o = r.FirstOrDefault(x => x.Tweak.NeedsYou && x.Error == null);
+                if (o != null) ConfirmPicture(o.Tweak, 15);
+            });
+        }
+
+        void Tell(string text, bool wrong)
+        {
+            status.Text = text;
+            status.Foreground = wrong ? Brush("Accent") : Window.Foreground;
         }
 
         void Say(List<Outcome> r, string verb)
@@ -205,8 +234,8 @@ namespace WyTweaks
             int ok = r.Count(o => o.Error == null);
             string s = verb + " " + Count(ok, "tweak") + ".";
             foreach (Outcome o in r.Where(o => o.Error != null)) s += " " + o.Tweak.Title + ": " + o.Error;
-            status.Text = s;
-            status.Foreground = r.Any(o => o.Error != null) ? Brush("Accent") : Window.Foreground;
+            if (r.Any(o => o.Error == null && o.Tweak.Restart)) s += " Restart your PC to finish.";
+            Tell(s, r.Any(o => o.Error != null));
         }
 
         static string Count(int n, string what) { return n + " " + what + (n == 1 ? "" : "s"); }
@@ -320,7 +349,7 @@ namespace WyTweaks
             {
                 Button u = new Button { Style = (Style)Window.FindResource("Link"), Content = "Undo", HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0) };
                 AutomationProperties.SetName(u, "Undo " + t.Title);
-                u.Click += delegate { Change("Undoing", "Undid", () => Runner.Undo(new[] { t }, backup), () => choice[t.Id] = false); };
+                u.Click += delegate { Change("Undoing", "Undid", () => Runner.Undo(new[] { t }, backup), () => choice[t.Id] = false, null); };
                 side.Children.Add(u);
             }
 
@@ -352,18 +381,125 @@ namespace WyTweaks
                 TextBlock body = Text(f.Text, 13, true, false);
                 body.Margin = new Thickness(0, 2, 0, 0);
                 p.Children.Add(body);
-                if (f.Guide != null)
+                WrapPanel buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+                foreach (Button b in Buttons(f))
                 {
-                    string id = f.Guide;
-                    Button b = new Button { Style = (Style)Window.FindResource("Link"), Content = id == "startup" ? "Choose startup apps" : "Show me how", Margin = new Thickness(0, 8, 0, 0) };
-                    AutomationProperties.SetName(b, b.Content + ": " + f.Title);
-                    b.Click += delegate { OpenGuide(id); };
-                    p.Children.Add(b);
+                    b.Margin = new Thickness(b.Content is string && b.Style == Window.FindResource("Link") ? 4 : 2, 6, 16, 0);
+                    b.VerticalAlignment = VerticalAlignment.Center;
+                    buttons.Children.Add(b);
                 }
+                if (buttons.Children.Count > 0) p.Children.Add(buttons);
                 list.Children.Add(new Border { Background = Brush("Panel"), CornerRadius = new CornerRadius(8), Padding = new Thickness(20, 14, 20, 14), Margin = new Thickness(0, 0, 0, 8), Child = p });
             }
             int look = found.Count(f => !f.Good);
             Find<RadioButton>("PcTab").Tag = look == 0 ? "" : look.ToString();
+        }
+
+        IEnumerable<Button> Buttons(Finding f)
+        {
+            if (f.FixId == "bios") yield return Do(f.FixLabel, AskBios);
+            Tweak fix = tweaks.FirstOrDefault(t => t.Id == f.FixId);
+            if (fix != null) yield return Do(f.FixLabel, () => ApplyThese(new List<Tweak> { fix }));
+            foreach (string app in f.Close) yield return CloseButton(app);
+            if (f.OpenWhat != null) yield return Do(f.OpenLabel, () => Start(f.OpenWhat));
+            if (f.Guide == null) yield break;
+            Button how = new Button { Style = (Style)Window.FindResource("Link"), Content = f.Guide == "startup" ? "Choose startup apps" : "Show me how" };
+            AutomationProperties.SetName(how, how.Content + ": " + f.Title);
+            how.Click += delegate { OpenGuide(f.Guide); };
+            yield return how;
+        }
+
+        Button Do(string label, Action work)
+        {
+            Button b = new Button { Style = (Style)Window.FindResource("Secondary"), Content = label, Padding = new Thickness(16, 8, 16, 8) };
+            b.Click += delegate { work(); };
+            return b;
+        }
+
+        Button CloseButton(string app)
+        {
+            Button b = Do("Close " + app, () => { });
+            b.Click += delegate
+            {
+                b.IsEnabled = false;
+                Tell("Closing " + app, false);
+                InBackground(() => Apps.Close(app), (gone, error) =>
+                {
+                    Tell(gone ? app + " is closed." : app + " is still running. It may be asking you something, or it keeps going next to the clock.", !gone);
+                    CheckAgain();
+                });
+            };
+            return b;
+        }
+
+        void Start(string what)
+        {
+            try { Process.Start(what); }
+            catch (Exception e) { Tell(e.Message, true); }
+        }
+
+        // -------------------------------------------------------------- questions
+
+        void Ask(string title, string yes, string no, int seconds, Action onYes, Action onNo, params UIElement[] body)
+        {
+            askedYes = onYes;
+            askedNo = onNo;
+            left = seconds;
+            Find<TextBlock>("AskTitle").Text = title;
+            StackPanel p = Find<StackPanel>("AskBody");
+            p.Children.Clear();
+            foreach (UIElement e in body) p.Children.Add(e);
+            Find<Button>("AskYes").Content = yes;
+            Button safe = Find<Button>("AskNo");
+            safe.Tag = no;
+            safe.Content = seconds > 0 ? no + " (" + seconds + ")" : no;
+            Find<Grid>("AskLayer").Visibility = Visibility.Visible;
+            safe.Focus();       // Enter picks the careful answer
+            if (seconds > 0) clock.Start();
+        }
+
+        void Answer(Action then)
+        {
+            clock.Stop();
+            Find<Grid>("AskLayer").Visibility = Visibility.Collapsed;
+            then();
+        }
+
+        void Tick()
+        {
+            left--;
+            Button safe = Find<Button>("AskNo");
+            safe.Content = safe.Tag + " (" + left + ")";
+            if (left <= 0) Answer(askedNo);
+        }
+
+        /// <summary>A black screen can't be clicked away, so without an answer the old Hz come back.</summary>
+        public void ConfirmPicture(Tweak t, int seconds)
+        {
+            Ask("Does the picture look right?", "Keep it", "Go back", seconds, () => { },
+                () => Change("Undoing", "Undid", () => Runner.Undo(new[] { t }, backup), () => choice[t.Id] = false, null),
+                Text("Your monitor runs at " + Machine.Mode().Hz + " Hz now. If you don't answer, it goes back by itself.", 14, false, false));
+        }
+
+        public void AskBios()
+        {
+            List<UIElement> body = new List<UIElement>();
+            TextBlock first = Text("Your PC restarts right away, so save your work first. The app isn't there in the BIOS, so take a photo of these steps:", 14, false, false);
+            first.Margin = new Thickness(0, 0, 0, 16);
+            body.Add(first);
+            string[] steps = Guides.BiosSteps();
+            for (int i = 0; i < steps.Length; i++) body.Add(Step((i + 1).ToString(), steps[i]));
+            body.Add(Text("The first start can stay black for a few minutes. " + Guides.BitLocker, 13, true, false));
+            Ask("Restart into the BIOS?", "Restart now", "Not now", 0, () =>
+            {
+                Tell("Asking Windows to restart", false);
+                InBackground(() => { BiosTrip.Go(() => Admin.Ask(Admin.Bios, "")); return true; }, (ok, error) =>
+                {
+                    if (error == null) return;
+                    Show("Pc");     // the message is next to the Apply button, and the guides don't have that
+                    Tell(error.Message, true);
+                });
+            }, () => { }, body.ToArray());
         }
 
         void FillGuides()
@@ -385,13 +521,21 @@ namespace WyTweaks
                     note.Margin = new Thickness(0, 4, 0, 8);
                     body.Children.Add(note);
                 }
-                if (g.ActionUri != null) body.Children.Add(LinkTo(g.ActionLabel, g.ActionUri));
+                if (g.Bios) body.Children.Add(Lone(Do("Restart into the BIOS", AskBios)));
+                if (g.ActionUri != null) { string open = g.ActionUri; body.Children.Add(Lone(Do(g.ActionLabel, () => Start(open)))); }
 
                 Expander e = new Expander { Style = (Style)Window.FindResource("Guide"), Header = head, Content = body };
                 AutomationProperties.SetName(e, g.Title);
                 guides[g.Id] = e;
                 list.Children.Add(e);
             }
+        }
+
+        static Button Lone(Button b)
+        {
+            b.HorizontalAlignment = HorizontalAlignment.Left;
+            b.Margin = new Thickness(2, 4, 0, 4);
+            return b;
         }
 
         UIElement Step(string number, string text)
@@ -421,7 +565,7 @@ namespace WyTweaks
         Button LinkTo(string label, string uri)
         {
             Button b = new Button { Style = (Style)Window.FindResource("Link"), Content = label };
-            b.Click += delegate { Process.Start(uri); };
+            b.Click += delegate { Start(uri); };
             return b;
         }
     }

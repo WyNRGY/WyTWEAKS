@@ -1,5 +1,6 @@
 // Starts the window. Also has three command line switches: --status, --apply and --undo.
-// They write what happened to %LOCALAPPDATA%\WyTWEAKS\report.txt.
+// They write what happened to %LOCALAPPDATA%\WyTWEAKS\report.txt. The --admin switches
+// are for the app itself, see Machine.cs.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -51,11 +52,15 @@ namespace WyTweaks
         [STAThread]
         public static int Main(string[] args)
         {
-            if (args.Length > 0) return CommandLine(args[0]);
+            if (args.Length > 0 && args[0].StartsWith("--admin-")) return Admin.Do(args);
+            bool back = args.Length > 0 && args[0] == BiosTrip.Back;
+            if (args.Length > 0 && !back) return CommandLine(args[0]);
             string exe = Assembly.GetExecutingAssembly().Location;
             bool updated = Updater.CleanUp(exe);
             DesktopIcon.Refresh(exe);
-            new Application().Run(new Ui(updated).Window);
+            Ui ui = new Ui(updated);
+            if (back) ui.Show("Pc");
+            new Application().Run(ui.Window);
             return 0;
         }
 
@@ -65,7 +70,7 @@ namespace WyTweaks
             Backup b = new Backup();
             List<Tweak> all = Tweaks.All();
             List<Outcome> did = new List<Outcome>();
-            if (verb == "--apply") did = Runner.Apply(all.Where(t => t.WhyNot() == null && t.Recommended && !t.IsOn()), b);
+            if (verb == "--apply") did = Runner.Apply(all.Where(t => t.WhyNot() == null && t.Recommended && !t.NeedsYou && !t.IsOn()), b);
             else if (verb == "--undo") did = Runner.Undo(all, b);
             else if (verb != "--status") return 2;
 

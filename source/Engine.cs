@@ -1,8 +1,8 @@
 // WyTWEAKS by wynrgy
-// Every change the app can make is in this file. It only touches the current
-// user's own settings (HKEY_CURRENT_USER, the active power plan and Fortnite's
-// settings file), so it never needs administrator rights. The list of tweaks is
-// in Tweaks.cs.
+// How the app changes things and puts them back: the current user's own settings
+// (HKEY_CURRENT_USER), the power plan and Fortnite's settings file. The monitor,
+// NVIDIA's driver and the two things that need administrator rights are in
+// Machine.cs. The list of tweaks is in Tweaks.cs.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -101,6 +101,8 @@ namespace WyTweaks
         public string Title;
         public string Detail;
         public bool Extra;      // useful for some people, so not part of "recommended"
+        public bool Restart;    // only counts after a restart
+        public bool NeedsYou;   // someone has to look at the screen, so --apply leaves it out
 
         public virtual bool Recommended { get { return !Extra; } }
         /// <summary>Null when the tweak can be used on this PC, otherwise a short reason.</summary>
@@ -263,6 +265,7 @@ namespace WyTweaks
     public sealed class IniEdit
     {
         public string Section, Key, Value;
+        public bool Add;        // write it even when Fortnite never did
         public IniEdit(string s, string k, string v) { Section = s; Key = k; Value = v; }
     }
 
@@ -271,7 +274,8 @@ namespace WyTweaks
     {
         readonly string path;
         readonly Encoding enc;
-        readonly string[] lines;
+        readonly List<string> lines;
+        readonly string bom = "";
 
         public Ini(string path)
         {
@@ -280,21 +284,56 @@ namespace WyTweaks
             bool utf16 = raw.Length >= 2 && raw[0] == 0xFF && raw[1] == 0xFE;
             // Latin-1 maps every byte to one character and back, so nothing gets lost.
             enc = utf16 ? Encoding.Unicode : Encoding.GetEncoding(28591);
-            lines = enc.GetString(raw).Split('\n');
+            string text = enc.GetString(raw);
+            if (text.StartsWith("\uFEFF")) { bom = "\uFEFF"; text = text.Substring(1); }
+            lines = text.Split('\n').ToList();
+        }
+
+        static string Header(string line)
+        {
+            string l = line.Trim();
+            return l.StartsWith("[") && l.EndsWith("]") ? l.Substring(1, l.Length - 2) : null;
         }
 
         int Find(string section, string key)
         {
             bool inside = false;
-            for (int i = 0; i < lines.Length; i++)
+            for (int i = 0; i < lines.Count; i++)
             {
-                string l = lines[i].Trim();
-                if (l.StartsWith("[") && l.EndsWith("]"))
-                    inside = string.Equals(l.Substring(1, l.Length - 2), section, StringComparison.OrdinalIgnoreCase);
-                else if (inside && l.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase))
-                    return i;
+                string head = Header(lines[i]);
+                if (head != null) inside = string.Equals(head, section, StringComparison.OrdinalIgnoreCase);
+                else if (inside && lines[i].Trim().StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) return i;
             }
             return -1;
+        }
+
+        public bool HasSection(string section)
+        {
+            return lines.Any(l => string.Equals(Header(l), section, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>Adds a line that isn't there yet, with its section when that is missing too.</summary>
+        public void Add(string section, string key, string value)
+        {
+            string end = lines[0].EndsWith("\r") ? "\r" : "";
+            if (!HasSection(section)) lines.InsertRange(0, new[] { "[" + section + "]" + end, end });
+            int at = lines.FindIndex(l => string.Equals(Header(l), section, StringComparison.OrdinalIgnoreCase));
+            lines.Insert(at + 1, key + "=" + value + end);
+        }
+
+        /// <summary>The opposite of Add. The section only goes when nothing else is in it.</summary>
+        public void Remove(string section, string key, bool sectionToo)
+        {
+            int i = Find(section, key);
+            if (i >= 0) lines.RemoveAt(i);
+            if (!sectionToo) return;
+            int at = lines.FindIndex(l => string.Equals(Header(l), section, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) return;
+            int next = at + 1;
+            while (next < lines.Count && lines[next].Trim() == "") next++;
+            if (next < lines.Count && Header(lines[next]) == null) return;
+            lines.RemoveAt(at);
+            if (at < lines.Count && lines[at].Trim() == "") lines.RemoveAt(at);
         }
 
         public string Get(string section, string key)
@@ -316,7 +355,7 @@ namespace WyTweaks
             FileAttributes a = File.GetAttributes(path);
             bool locked = (a & FileAttributes.ReadOnly) != 0;
             if (locked) File.SetAttributes(path, a & ~FileAttributes.ReadOnly);
-            File.WriteAllBytes(path, enc.GetBytes(string.Join("\n", lines)));
+            File.WriteAllBytes(path, enc.GetBytes(bom + string.Join("\n", lines)));
             if (locked) File.SetAttributes(path, a);
         }
     }
@@ -331,11 +370,11 @@ namespace WyTweaks
 
         List<IniEdit> Pending(Ini ini)
         {
-            // Only values Fortnite already wrote are changed; nothing is added to the file.
+            // Only values Fortnite already wrote are changed, unless a tweak says otherwise.
             return Wanted(ini).Where(e =>
             {
                 string now = ini.Get(e.Section, e.Key);
-                return now != null && !string.Equals(now, e.Value, StringComparison.OrdinalIgnoreCase);
+                return now == null ? e.Add : !string.Equals(now, e.Value, StringComparison.OrdinalIgnoreCase);
             }).ToList();
         }
 
@@ -345,8 +384,10 @@ namespace WyTweaks
             if (Blocker != null && Blocker() != null) return Blocker();
             // Some versions of the game don't write every setting. Nothing to change means nothing to offer.
             Ini ini = new Ini(Places.FortniteConfig);
-            return Wanted(ini).Any(e => ini.Get(e.Section, e.Key) != null) ? null : "Not in this Fortnite version";
+            return Wanted(ini).Any(e => e.Add || ini.Get(e.Section, e.Key) != null) ? null : "Not in this Fortnite version";
         }
+
+        const string Missing = "<missing>", MissingSection = "<missing section>";
 
         public override bool IsOn() { return Pending(new Ini(Places.FortniteConfig)).Count == 0; }
 
@@ -355,11 +396,13 @@ namespace WyTweaks
             Fortnite.MustBeClosed();
             Ini ini = new Ini(Places.FortniteConfig);
             List<IniEdit> edits = Pending(ini);
-            foreach (IniEdit e in edits) b.Remember(Id, e.Section + "|" + e.Key, ini.Get(e.Section, e.Key));
+            foreach (IniEdit e in edits) b.Remember(Id, e.Section + "|" + e.Key, ini.Get(e.Section, e.Key) ?? (ini.HasSection(e.Section) ? Missing : MissingSection));
             b.Save();
             string copy = Path.Combine(Places.DataDir, "GameUserSettings.original.ini");
             if (!File.Exists(copy)) File.Copy(Places.FortniteConfig, copy);
-            foreach (IniEdit e in edits) ini.Set(e.Section, e.Key, e.Value);
+            foreach (IniEdit e in edits)
+                if (ini.Get(e.Section, e.Key) == null) ini.Add(e.Section, e.Key, e.Value);
+                else ini.Set(e.Section, e.Key, e.Value);
             ini.Save();
         }
 
@@ -374,7 +417,9 @@ namespace WyTweaks
                     string saved;
                     if (!b.TryGet(Id, item, out saved)) continue;
                     int cut = item.IndexOf('|');
-                    ini.Set(item.Substring(0, cut), item.Substring(cut + 1), saved);
+                    string section = item.Substring(0, cut), key = item.Substring(cut + 1);
+                    if (saved == Missing || saved == MissingSection) ini.Remove(section, key, saved == MissingSection);
+                    else ini.Set(section, key, saved);
                 }
                 ini.Save();
             }
@@ -386,10 +431,12 @@ namespace WyTweaks
     {
         const string Main = "/Script/FortniteGame.FortGameUserSettings";
         const string Scale = "ScalabilityGroups";
+        const string Render = "D3DRHIPreference";
         public const string NotStartedYet = "Open Fortnite once first";
 
         public static readonly string[] AllKeys =
         {
+            Render + "|PreferredFeatureLevel",
             Main + "|FullscreenMode", Main + "|LastConfirmedFullscreenMode", Main + "|PreferredFullscreenMode",
             Main + "|ResolutionSizeX", Main + "|ResolutionSizeY",
             Main + "|LastUserConfirmedResolutionSizeX", Main + "|LastUserConfirmedResolutionSizeY",
@@ -424,6 +471,12 @@ namespace WyTweaks
             }
             e.Add(new IniEdit(Main, "bUseVSync", "False"));
             return e;
+        }
+
+        /// <summary>es31 is what the game writes when you pick Performance as Rendering Mode.</summary>
+        public static List<IniEdit> Performance(Ini ini)
+        {
+            return new List<IniEdit> { new IniEdit(Render, "PreferredFeatureLevel", "es31") { Add = true } };
         }
 
         /// <summary>A tweak that sets fixed values, written as "Key=Value". Keys with a dot are quality levels.</summary>
@@ -461,7 +514,7 @@ namespace WyTweaks
         public static string RenderingMode()
         {
             if (!File.Exists(Places.FortniteConfig)) return null;
-            return new Ini(Places.FortniteConfig).Get("D3DRHIPreference", "PreferredFeatureLevel");
+            return new Ini(Places.FortniteConfig).Get(Render, "PreferredFeatureLevel");
         }
     }
 
@@ -584,6 +637,7 @@ namespace WyTweaks
             public uint IcmMethod, IcmIntent, MediaType, DitherType, Reserved1, Reserved2, PanningWidth, PanningHeight;
         }
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string device, int mode, ref DevMode dm);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsExW(string device, ref DevMode dm, IntPtr window, uint flags, IntPtr data);
 
         static bool ReadMode(int index, out DisplayMode m)
         {
@@ -605,6 +659,24 @@ namespace WyTweaks
                 if (m.Width == now.Width && m.Height == now.Height && m.Hz > best) best = m.Hz;
             return best;
         }
+
+        /// <summary>Changes only the refresh rate of the main monitor. Windows checks first if the monitor can do it.</summary>
+        public static void SetHz(int hz)
+        {
+            DevMode d = new DevMode();
+            d.Size = (ushort)Marshal.SizeOf(typeof(DevMode));
+            const uint testOnly = 2, keep = 1, sizeAndHz = 0x80000 | 0x100000 | 0x400000;
+            if (!EnumDisplaySettingsW(null, -1, ref d)) throw new InvalidOperationException("Couldn't read the monitor settings.");
+            d.Frequency = (uint)hz;
+            d.Fields = sizeAndHz;
+            if (ChangeDisplaySettingsExW(null, ref d, IntPtr.Zero, testOnly, IntPtr.Zero) != 0 ||
+                ChangeDisplaySettingsExW(null, ref d, IntPtr.Zero, keep, IntPtr.Zero) != 0)
+                throw new InvalidOperationException("Your monitor didn't accept " + hz + " Hz.");
+        }
+
+        [DllImport("kernel32.dll")] static extern bool GetFirmwareType(out int type);
+        /// <summary>Only newer (UEFI) PCs can restart straight into the BIOS.</summary>
+        public static bool HasUefi() { int t; return GetFirmwareType(out t) && t == 2; }
 
         public static int WindowsBuild()
         {

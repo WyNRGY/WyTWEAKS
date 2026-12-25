@@ -43,6 +43,14 @@ static class Tests
         Checkup.Gpus = new List<string> { "NVIDIA GeForce RTX 4070" };
         byte[] before = File.ReadAllBytes(cfg);
 
+        // A pretend PC: a 240 Hz monitor on 60 Hz, an NVIDIA card and GPU scheduling off.
+        int hz = 60; string nvidia = "none", scheduling = "none";
+        Machine.Mode = () => { DisplayMode d = Native.CurrentMode(); d.Hz = hz; return d; };
+        Machine.BestHz = () => 240; Machine.SetHz = v => hz = v;
+        Machine.ReadNvidia = () => nvidia; Machine.WriteNvidia = v => nvidia = v;
+        Machine.Scheduling = () => new GpuScheduling { Saved = scheduling, Supported = true }; Machine.WriteScheduling = v => scheduling = v;
+        Machine.HasUefi = () => true;
+
         const string dx = @"Software\Microsoft\DirectX\UserGpuPreferences", mouse = @"Control Panel\Mouse",
                      sticky = @"Control Panel\Accessibility\StickyKeys", bar = @"Software\Microsoft\GameBar", dvr = @"Software\Microsoft\Windows\CurrentVersion\GameDVR";
         Put(dx, "DirectXUserGlobalSettings", "SwapEffectUpgradeEnable=0;AutoHDREnable=0;");
@@ -61,7 +69,8 @@ static class Tests
         List<Tweak> t = all.Where(x => x.Id != "power" && x.Id != "usb" && (x.Id.StartsWith("fn-") || x.WhyNot() == null)).ToList();
         foreach (string g in new[] { Groups.Fortnite, Groups.Windows, Groups.Startup }) Console.WriteLine("  " + g + ": " + t.Count(x => x.Group == g) + " usable here");
         Check("every tweak has its own id, a title and a description", all.Select(x => x.Id).Distinct().Count() == all.Count && all.All(x => x.Title.Length > 0 && x.Detail.Length > 0 && x.Group != null));
-        Check("all eight Fortnite tweaks work with this file", t.Count(x => x.Id.StartsWith("fn-") && x.WhyNot() == null) == 8);
+        Check("all nine Fortnite tweaks work with this file", t.Count(x => x.Id.StartsWith("fn-") && x.WhyNot() == null) == 9);
+        Check("monitor, NVIDIA and GPU scheduling can be changed here", new[] { "hz", "nvidia", "scheduling" }.All(id => t.Any(x => x.Id == id)));
         Check("startup apps are found, with readable names", t.Count(x => x.Group == Groups.Startup) == 4 && t.Any(x => x.Title == "Steam") && t.Any(x => x.Title == "My tool") && !t.Any(x => x.Title.Contains("1361BA")));
         Check("startup apps are never picked for you", t.Where(x => x.Group == Groups.Startup).All(x => !x.Recommended));
         foreach (Tweak x in t.Where(x => x.IsOn())) Console.WriteLine("  on: " + x.Id);
@@ -74,15 +83,17 @@ static class Tests
             w.ShowFindings(new List<Finding>
             {
                 Checkup.JudgeRam(3600, 34, "UD5-5200", 4),
-                new Finding { Title = "Internet", Text = "On Wi-Fi, 72 Mbps link. A cable gives the steadiest ping. No cable? Join your router's 5 GHz network.", Guide = "internet" },
+                Checkup.Run().First(f => f.Title == "Monitor"), Checkup.Run().First(f => f.Title == "Fortnite rendering"),
+                new Finding { Title = "Internet", Text = "On Wi-Fi, 72 Mbps link. A cable gives the steadiest ping. No cable? Join your router's 5 GHz network.", Guide = "internet", OpenLabel = "Open the Wi-Fi list", OpenWhat = "ms-availablenetworks:" },
                 Checkup.JudgeDriver(new DateTime(2025, 3, 1), new DateTime(2026, 1, 1)),
-                new Finding { Title = "Background apps", Text = "Close what you don't need: chrome (2.1 GB).", Guide = "startup" },
-                new Finding { Title = "Monitor", Good = true, Text = "Set to 240 Hz, its highest." }
+                new Finding { Title = "Background apps", Text = "Close what you don't need: chrome (2.1 GB), Discord (0.8 GB).", Guide = "startup", Close = new List<string> { "chrome", "Discord" } }
             });
             w.Show("Pc");
         });
         Shot(Path.Combine(dir, "5-guide.png"), 1080, 780, w => w.OpenGuide("ram"));
         Shot(Path.Combine(dir, "6-left-alone.png"), 1080, 780, w => { w.OpenGuide("left-alone"); ((System.Windows.Controls.ScrollViewer)w.Window.FindName("GuidesPage")).ScrollToEnd(); });
+        Shot(Path.Combine(dir, "10-ask-bios.png"), 1080, 780, w => { w.Show("Pc"); w.AskBios(); });
+        Shot(Path.Combine(dir, "11-ask-hz.png"), 1080, 780, w => { w.Show("Windows"); w.ConfirmPicture(t.First(x => x.Id == "hz"), 15); });
         List<Outcome> r = Runner.Apply(t, b);
         foreach (Outcome o in r.Where(o => o.Error != null)) Console.WriteLine("  " + o.Tweak.Id + ": " + o.Error);
         Check("every tweak applies", r.Count == t.Count && r.All(o => o.Error == null) && t.All(x => x.IsOn()));
@@ -94,6 +105,7 @@ static class Tests
         DisplayMode screen = Native.CurrentMode();
         Check("window became fullscreen at " + screen.Width + "x" + screen.Height, screen.Width > 0 && ini.Get(m, "FullscreenMode") == "0" && ini.Get(m, "ResolutionSizeX") == screen.Width.ToString() && ini.Get(m, "ResolutionSizeY") == screen.Height.ToString());
         Check("Reflex on + Boost, no FPS limit, counter on", ini.Get(m, "LatencyTweak2") == "2" && ini.Get(m, "bEnableDLSSFrameGeneration") == "False" && ini.Get(m, "FrameRateLimit") == "0.000000" && ini.Get(m, "bShowFPS") == "True");
+        Check("Performance mode, 240 Hz, card at full speed, GPU scheduling", ini.Get("D3DRHIPreference", "PreferredFeatureLevel") == "es31" && hz == 240 && nvidia == "1" && scheduling == "2");
         Check("low graphics, foliage left alone", ini.Get(m, "bShowGrass") == "False" && ini.Get("ScalabilityGroups", "sg.ShadowQuality") == "0" && ini.Get("ScalabilityGroups", "sg.TextureQuality") == "0" && ini.Get("ScalabilityGroups", "sg.FoliageQuality") == "2");
         byte[] steam = (byte[])Get(approved + "Run", "Steam");
         Check("stopped startup apps look like Task Manager did it", steam.Length == 12 && steam[0] == 3 && Get(approved + "StartupFolder", "My tool.lnk") != null);
@@ -112,6 +124,7 @@ static class Tests
             && (string)Get(sticky, "Flags") == "511" && (int)Get(bar, "AutoGameModeEnabled") == 0 && (int)Get(dvr, "HistoricalCaptureEnabled") == 1
             && (string)Get(dx, "DirectXUserGlobalSettings") == "SwapEffectUpgradeEnable=0;AutoHDREnable=0;"
             && ((byte[])Get(approved + "Run", "Steam"))[0] == 2 && Get(approved + "Run", "Gone") == null);
+        Check("monitor, NVIDIA and GPU scheduling are back", hz == 60 && nvidia == "none" && scheduling == "none");
         Check("backup is empty after undo", t.All(x => !new Backup().Has(x.Id)));
 
         // Version 1.0 switched Reflex on as part of the fullscreen tweak. Undo has to end at the value from before 1.0.
@@ -140,6 +153,9 @@ static class Tests
         Ini u = new Ini(utf16); u.Set("B", "k", "3"); u.Save();
         Check("UTF-16 files and same key in two sections", File.ReadAllText(utf16) == "[A]\r\nk=1\r\n[B]\r\nk=3\r\n");
 
+        MissingLines(cfg, t.First(x => x.Id == "fn-perf"), before);
+        SaferThings(t, () => hz, v => hz = v, () => scheduling);
+
         File.Move(cfg, cfg + ".gone");
         Check("PC without Fortnite: tweaks say why, no crash", t.Where(x => x.Id.StartsWith("fn-")).All(x => x.WhyNot() != null) && Checkup.Run().Count > 0);
         Shot(Path.Combine(dir, "9-no-fortnite-small.png"), 880, 600, w => { });
@@ -152,12 +168,109 @@ static class Tests
 
         Check("driver from last year is flagged, last month's isn't", !Checkup.JudgeDriver(new DateTime(2025, 3, 1), new DateTime(2026, 1, 1)).Good && Checkup.JudgeDriver(new DateTime(2025, 12, 1), new DateTime(2026, 1, 1)).Good);
         List<string> ids = Guides.All().Select(g => g.Id).ToList();
-        Check("every Show me how button has its guide", new[] { "ram", "monitor", "internet", "rendering", "driver" }.All(ids.Contains));
+        Check("every Show me how button has its guide", new[] { "ram", "internet", "driver" }.All(ids.Contains));
+        Check("RAM: after the BIOS it says if it worked", Checkup.AfterBios(Checkup.JudgeRam(5200, 34, "UD5-5200", 4), 3600, 5200).Text.StartsWith("It worked. Runs at 5200 instead of 3600")
+            && Checkup.AfterBios(Checkup.JudgeRam(3600, 34, "UD5-5200", 4), 3600, 3600).Text.StartsWith("Still at 3600"));
+        Check("RAM: the BIOS button only shows when the RAM is slow", Checkup.JudgeRam(3600, 34, "UD5-5200", 4).FixId == "bios" && Checkup.JudgeRam(6000, 34, "F5-6000J3038F16G", 2).FixId == null);
         Console.WriteLine("  this PC: " + Checkup.Specs());
         Updates(dir);
         Registry.CurrentUser.DeleteSubKeyTree(Root.TrimEnd('\\'), false);
         Console.WriteLine(bad == 0 ? "ALL PASSED" : bad + " FAILED");
         return bad;
+    }
+
+    // Fortnite doesn't always write the rendering mode. Adding it and taking it out again must leave no trace.
+    static void MissingLines(string cfg, Tweak perf, byte[] original)
+    {
+        const string section = "D3DRHIPreference", key = "PreferredFeatureLevel";
+        Encoding latin = Encoding.GetEncoding(28591);
+        string all = latin.GetString(original), line = key + "=sm6";
+        string head = "[" + section + "]";
+        int at = all.IndexOf(head), end = all.IndexOf("\n", all.IndexOf(line)) + 1;
+        if (end == 0) end = all.Length;
+        var files = new Dictionary<string, byte[]>
+        {
+            { "the whole section", latin.GetBytes(all.Remove(at, end - at)) },
+            { "only the line", latin.GetBytes(all.Replace(line, "PreferredRHI=dx12")) },
+            { "the section, in a UTF-16 file", Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("[A]\r\nk=1")).ToArray() },
+            { "everything", new byte[0] }
+        };
+        foreach (KeyValuePair<string, byte[]> f in files)
+        {
+            File.WriteAllBytes(cfg, f.Value);
+            bool off = perf.WhyNot() == null && !perf.IsOn();
+            List<Outcome> r = Runner.Apply(new[] { perf }, new Backup());
+            bool on = r[0].Error == null && new Ini(cfg).Get(section, key) == "es31";
+            Runner.Undo(new[] { perf }, new Backup());
+            Check("missing " + f.Key + ": added, then gone without a trace", off && on && File.ReadAllBytes(cfg).SequenceEqual(f.Value));
+        }
+        // The game rewrites the file while the tweak is on: only our line may go.
+        File.WriteAllText(cfg, "[A]\r\nk=1\r\n");
+        Runner.Apply(new[] { perf }, new Backup());
+        File.WriteAllText(cfg, "[A]\r\nk=2\r\n\r\n[" + section + "]\r\n" + key + "=es31\r\nPreferredRHI=dx12\r\n");
+        Runner.Undo(new[] { perf }, new Backup());
+        Check("what Fortnite wrote itself stays", File.ReadAllText(cfg) == "[A]\r\nk=2\r\n\r\n[" + section + "]\r\nPreferredRHI=dx12\r\n");
+        File.WriteAllBytes(cfg, original);
+    }
+
+    static void SaferThings(List<Tweak> t, Func<int> hz, Action<int> setHz, Func<string> scheduling)
+    {
+        Tweak monitor = t.First(x => x.Id == "hz"), gpu = t.First(x => x.Id == "scheduling");
+
+        Ui ui = new Ui();
+        Runner.Apply(new[] { monitor }, new Backup());
+        ui = new Ui();      // opened after the change, so its undo knows the old value
+        ui.ConfirmPicture(monitor, 1);
+        bool changed = hz() == 240;
+        Wait(3);
+        Check("no answer about the picture: the old Hz come back", changed && hz() == 60 && !new Backup().Has("hz"));
+        Runner.Apply(new[] { monitor }, new Backup());
+        ui = new Ui();
+        ui.ConfirmPicture(monitor, 1);
+        ((System.Windows.Controls.Button)ui.Window.FindName("AskYes")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Wait(3);
+        Check("Keep it: the new Hz stay", hz() == 240 && new Backup().Has("hz"));
+        Runner.Undo(new[] { monitor }, new Backup());
+
+        Action<string> normal = Machine.WriteScheduling;
+        Machine.WriteScheduling = v => { throw new InvalidOperationException("no permission"); };
+        List<Outcome> r = Runner.Apply(new[] { gpu }, new Backup());
+        Check("no permission: says so, changes nothing, nothing to undo", r[0].Error == "no permission" && !new Backup().Has("scheduling"));
+        Machine.WriteScheduling = normal;
+        Runner.Apply(new[] { gpu }, new Backup());
+        Machine.WriteScheduling = v => { throw new InvalidOperationException("no permission"); };
+        r = Runner.Undo(new[] { gpu }, new Backup());
+        Check("no permission for undo: it can be undone later", r[0].Error == "no permission" && new Backup().Has("scheduling"));
+        Machine.WriteScheduling = normal;
+        Runner.Undo(new[] { gpu }, new Backup());
+        Check("and then it is", scheduling() == "none");
+
+        // Never call Do with only --admin-bios here: that restarts this machine.
+        Check("the admin part refuses anything it doesn't know", new[] { new[] { "--admin-gpu" }, new[] { "--admin-gpu", "9" }, new[] { "--admin-gpu", "2", "x" }, new[] { "--admin-bios", "x" }, new[] { "--admin-else" } }.All(x => Admin.Do(x) == 2));
+
+        const string once = @"Software\Microsoft\Windows\CurrentVersion\RunOnce";
+        bool failed = false;
+        try { BiosTrip.Go(() => { throw new InvalidOperationException(); }); } catch (InvalidOperationException) { failed = true; }
+        Check("BIOS restart refused: nothing left behind", failed && Get(once, "WyTWEAKS") == null && !File.Exists(Path.Combine(Places.DataDir, "ram-before.txt")));
+        BiosTrip.Go(() => { });
+        string start = Get(once, "WyTWEAKS") as string;
+        Check("after the BIOS the app opens by itself, once", start != null && start.EndsWith("\" --after-bios") && File.Exists(Path.Combine(Places.DataDir, "ram-before.txt")));
+        File.Delete(Path.Combine(Places.DataDir, "ram-before.txt"));
+
+        System.Diagnostics.Process.Start("notepad.exe");
+        for (int i = 0; i < 40 && !Apps.HasWindow("notepad"); i++) Thread.Sleep(250);
+        bool open = Apps.HasWindow("notepad");
+        Check("an app can be closed politely", open && Apps.Close("notepad") && !Apps.HasWindow("notepad"));
+    }
+
+    /// <summary>Lets the window work for a few seconds.</summary>
+    static void Wait(double seconds)
+    {
+        DispatcherFrame frame = new DispatcherFrame();
+        DispatcherTimer stop = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
+        stop.Tick += delegate { stop.Stop(); frame.Continue = false; };
+        stop.Start();
+        Dispatcher.PushFrame(frame);
     }
 
     // A pretend GitHub on this machine, so good and bad downloads can both be tried.
