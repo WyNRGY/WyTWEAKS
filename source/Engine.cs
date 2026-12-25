@@ -152,9 +152,9 @@ namespace WyTweaks
                 using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Places.RegistryPrefix + e.Path))
                 {
                     if (saved == "absent") k.DeleteValue(e.Name, false);
-                    else if (saved.StartsWith("dword:")) k.SetValue(e.Name, int.Parse(saved.Substring(6)), RegistryValueKind.DWord);
-                    else if (saved.StartsWith("sz:")) k.SetValue(e.Name, saved.Substring(3), RegistryValueKind.String);
-                    else if (saved.StartsWith("bin:")) k.SetValue(e.Name, Convert.FromBase64String(saved.Substring(4)), RegistryValueKind.Binary);
+                    else if (saved.StartsWith("dword:", StringComparison.Ordinal)) k.SetValue(e.Name, int.Parse(saved.Substring(6)), RegistryValueKind.DWord);
+                    else if (saved.StartsWith("sz:", StringComparison.Ordinal)) k.SetValue(e.Name, saved.Substring(3), RegistryValueKind.String);
+                    else if (saved.StartsWith("bin:", StringComparison.Ordinal)) k.SetValue(e.Name, Convert.FromBase64String(saved.Substring(4)), RegistryValueKind.Binary);
                 }
             }
             if (AfterChange != null && Places.LiveSystem) AfterChange();
@@ -285,14 +285,15 @@ namespace WyTweaks
             // Latin-1 maps every byte to one character and back, so nothing gets lost.
             enc = utf16 ? Encoding.Unicode : Encoding.GetEncoding(28591);
             string text = enc.GetString(raw);
-            if (text.StartsWith("\uFEFF")) { bom = "\uFEFF"; text = text.Substring(1); }
+            // Compare the character itself: StartsWith ignores this invisible mark and says yes to every file.
+            if (text.Length > 0 && text[0] == '\uFEFF') { bom = "\uFEFF"; text = text.Substring(1); }
             lines = text.Split('\n').ToList();
         }
 
         static string Header(string line)
         {
             string l = line.Trim();
-            return l.StartsWith("[") && l.EndsWith("]") ? l.Substring(1, l.Length - 2) : null;
+            return l.StartsWith("[", StringComparison.Ordinal) && l.EndsWith("]", StringComparison.Ordinal) ? l.Substring(1, l.Length - 2) : null;
         }
 
         int Find(string section, string key)
@@ -315,7 +316,7 @@ namespace WyTweaks
         /// <summary>Adds a line that isn't there yet, with its section when that is missing too.</summary>
         public void Add(string section, string key, string value)
         {
-            string end = lines[0].EndsWith("\r") ? "\r" : "";
+            string end = lines[0].EndsWith("\r", StringComparison.Ordinal) ? "\r" : "";
             if (!HasSection(section)) lines.InsertRange(0, new[] { "[" + section + "]" + end, end });
             int at = lines.FindIndex(l => string.Equals(Header(l), section, StringComparison.OrdinalIgnoreCase));
             lines.Insert(at + 1, key + "=" + value + end);
@@ -346,7 +347,7 @@ namespace WyTweaks
         {
             int i = Find(section, key);
             if (i < 0) return;
-            string end = lines[i].EndsWith("\r") ? "\r" : "";
+            string end = lines[i].EndsWith("\r", StringComparison.Ordinal) ? "\r" : "";
             lines[i] = lines[i].Substring(0, lines[i].IndexOf('=') + 1) + value + end;
         }
 
@@ -483,7 +484,7 @@ namespace WyTweaks
         public static Func<Ini, List<IniEdit>> Set(params string[] values)
         {
             return ini => values.Select(v => v.Split('=')).Select(v =>
-                new IniEdit(v[0].StartsWith("sg.") ? Scale : Main, v[0], v[1])).ToList();
+                new IniEdit(v[0].StartsWith("sg.", StringComparison.Ordinal) ? Scale : Main, v[0], v[1])).ToList();
         }
 
         public static void MustBeClosed()

@@ -18,6 +18,8 @@ function Find-Control($id) {
     $c = foreach ($p in $ae::AutomationIdProperty, $ae::NameProperty) { New-Object Windows.Automation.PropertyCondition($p, $id) }
     $script:win.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.OrCondition($c)))
 }
+# Hidden controls can be found too, so this also asks if it is on the screen.
+function Test-Shown($id) { $c = Find-Control $id; $null -ne $c -and -not $c.Current.IsOffscreen }
 function Push-Button($id) { (Find-Control $id).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1 }
 # Presses a button that changes settings and waits until the window says it's done.
 function Push-AndWait($id, $done) {

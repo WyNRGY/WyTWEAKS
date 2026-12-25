@@ -52,7 +52,7 @@ namespace WyTweaks
         [STAThread]
         public static int Main(string[] args)
         {
-            if (args.Length > 0 && args[0].StartsWith("--admin-")) return Admin.Do(args);
+            if (args.Length > 0 && args[0].StartsWith("--admin-", StringComparison.Ordinal)) return Admin.Do(args);
             bool back = args.Length > 0 && args[0] == BiosTrip.Back;
             if (args.Length > 0 && !back) return CommandLine(args[0]);
             string exe = Assembly.GetExecutingAssembly().Location;

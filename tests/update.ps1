@@ -15,7 +15,7 @@ Check 'started from version 1.0.1' ((Get-Item $exe).VersionInfo.FileVersion -eq 
 
 $old = Start-Process $exe -PassThru
 $script:win = Get-Window $old
-Check 'the update is offered' (Wait-Until 30 { Find-Control 'UpdateButton' })
+Check 'the update is offered' (Wait-Until 30 { Test-Shown 'UpdateButton' })
 Save-Screen "$root\out\update-offered.png"
 Push-Button 'UpdateButton'
 Check 'the old version closes' ($old.WaitForExit(60000))

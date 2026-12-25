@@ -138,11 +138,12 @@ $ram.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expa
 Check 'the steps open inside the app' ($null -ne (Find-Control 'Pick Profile 1'))
 Save-Screen "$out\window-guide.png"
 if (Find-Control 'Restart into the BIOS') {
+    $asked = Test-Shown 'AskNo'
     Push-Button 'Restart into the BIOS'
-    Check 'the BIOS restart asks first' ($null -ne (Find-Control 'AskNo'))
+    Check 'the BIOS restart asks first' (-not $asked -and (Test-Shown 'AskNo'))
     Save-Screen "$out\window-bios.png"
     Push-Button 'AskNo'
-    Check 'Not now does nothing' ($null -eq (Find-Control 'AskNo') -and -not (Test-Path "$data\ram-before.txt"))
+    Check 'Not now does nothing' (-not (Test-Shown 'AskNo') -and -not (Test-Path "$data\ram-before.txt"))
 } else { 'This machine has an old BIOS, so there is no button to press.' }
 
 '== 5. The desktop icon'
