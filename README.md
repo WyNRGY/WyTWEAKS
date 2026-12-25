@@ -2,6 +2,10 @@
 
 Fortnite tweaks for Windows, made by wynrgy.
 
+**[Download WyTWEAKS](https://github.com/WyNRGY/WyTWEAKS/releases/latest/download/WyTWEAKS.zip)** for Windows 10 and 11. Unzip it, close Fortnite, open WyTWEAKS.exe.
+
+![The WyTWEAKS window](docs/window.png)
+
 Tick what you want, press **Apply selected**. **Undo everything** puts your old settings back.
 
 | Tweak | What it changes |
