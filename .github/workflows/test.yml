@@ -1,0 +1,79 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build WyTWEAKS.exe
+        shell: powershell
+        run: ./source/build.ps1
+      - name: Test it
+        shell: powershell
+        run: ./tests/run.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: out/**/*.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: |
+            WyTWEAKS.exe
+            README.txt
+            source
+
+  screenshots:
+    needs: test
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: screenshots
+          path: shots
+      - name: Put the pictures on their own branch
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git checkout --orphan screenshots
+          git rm -rfq --cached .
+          find shots -name '*.png' -exec git add -f {} +
+          git commit -qm "Screenshots of ${GITHUB_SHA::7}"
+          git push -f origin screenshots
+
+  # Runs only for a version tag, and only after the tests passed. It publishes
+  # the same file that was tested.
+  release:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+          path: WyTWEAKS
+      - name: Zip and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip -qr WyTWEAKS.zip WyTWEAKS
+          {
+            echo "Unzip, then open WyTWEAKS.exe. Close Fortnite before you apply."
+            echo
+            echo "SHA-256 of WyTWEAKS.exe: $(sha256sum WyTWEAKS/WyTWEAKS.exe | cut -d' ' -f1)"
+          } > notes.txt
+          gh release create "$GITHUB_REF_NAME" WyTWEAKS.zip --repo "$GITHUB_REPOSITORY" --title "WyTWEAKS ${GITHUB_REF_NAME#v}" --notes-file notes.txt --verify-tag

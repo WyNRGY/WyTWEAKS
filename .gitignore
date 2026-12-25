@@ -1,0 +1,5 @@
+# built by source/build.ps1
+WyTWEAKS.exe
+out/
+# one PC's own settings backup
+my-pc/
