@@ -1,7 +1,7 @@
 // WyTWEAKS by wynrgy
 // How the app changes things and puts them back: the current user's own settings
 // (HKEY_CURRENT_USER), the power plan and Fortnite's settings file. The monitor,
-// NVIDIA's driver and the two things that need administrator rights are in
+// NVIDIA's driver and everything that needs administrator rights are in
 // Machine.cs. The list of tweaks is in Tweaks.cs.
 using System;
 using System.Collections.Generic;
@@ -191,7 +191,7 @@ namespace WyTweaks
         public PowerPlanTweak()
         {
             Id = "power";
-            Group = Groups.Windows;
+            Group = Groups.System;
             Title = "High performance power plan";
             Detail = "Keeps the CPU from slowing down between fights. Uses more power, so skip it on a laptop battery";
         }
@@ -199,6 +199,7 @@ namespace WyTweaks
         public override bool Recommended { get { return !Native.HasBattery(); } }
         public override string WhyNot()
         {
+            if (Checkup.SplitCpu) return Checkup.SplitCpuNote;
             uint size = 0;
             Guid g = High;
             return Native.PowerReadFriendlyName(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, ref size) == 0
@@ -220,42 +221,38 @@ namespace WyTweaks
     }
 
     /// <summary>Changes one value of the power plan that is active, for when the PC is plugged in.</summary>
-    public sealed class UsbPowerTweak : Tweak
+    public sealed class PlanTweak : Tweak
     {
-        static readonly Guid Usb = new Guid("2a737441-1930-4402-8d77-b2bebba308a3");
-        static readonly Guid Suspend = new Guid("48e6b7a6-50f5-4782-a5d4-53bb8f07e226");
+        public Guid Part, Setting;
+        public uint Want;
+        public Func<string> Blocker;
 
-        public UsbPowerTweak()
-        {
-            Id = "usb";
-            Group = Groups.Windows;
-            Title = "USB ports stay awake";
-            Detail = "Stops Windows from putting your mouse, keyboard or controller to sleep to save power";
-        }
+        public PlanTweak() { Group = Groups.System; }
 
         public override string WhyNot()
         {
             uint v;
-            return Native.TryReadPlanValue(Native.ActivePlan(), Usb, Suspend, out v) ? null : "Not on this PC";
+            if (Blocker != null && Blocker() != null) return Blocker();
+            return Native.TryReadPlanValue(Native.ActivePlan(), Part, Setting, out v) ? null : "Not on this PC";
         }
         public override bool IsOn()
         {
             uint v;
-            return Native.TryReadPlanValue(Native.ActivePlan(), Usb, Suspend, out v) && v == 0;
+            return Native.TryReadPlanValue(Native.ActivePlan(), Part, Setting, out v) && v == Want;
         }
         public override void Apply(Backup b)
         {
             Guid plan = Native.ActivePlan();
             uint v;
-            if (!Native.TryReadPlanValue(plan, Usb, Suspend, out v)) throw new InvalidOperationException("Couldn't read the USB setting.");
+            if (!Native.TryReadPlanValue(plan, Part, Setting, out v)) throw new InvalidOperationException("Couldn't read this power setting.");
             b.Remember(Id, plan.ToString(), v.ToString());
             b.Save();
-            Native.WritePlanValue(plan, Usb, Suspend, 0);
+            Native.WritePlanValue(plan, Part, Setting, Want);
         }
         public override void Undo(Backup b)
         {
             foreach (KeyValuePair<string, string> saved in b.Items(Id))
-                Native.WritePlanValue(new Guid(saved.Key), Usb, Suspend, uint.Parse(saved.Value));
+                Native.WritePlanValue(new Guid(saved.Key), Part, Setting, uint.Parse(saved.Value));
             b.Forget(Id);
         }
     }
@@ -444,11 +441,12 @@ namespace WyTweaks
         const string Main = "/Script/FortniteGame.FortGameUserSettings";
         const string Scale = "ScalabilityGroups";
         const string Render = "D3DRHIPreference";
+        const string Fast = "PerformanceMode";
         public const string NotStartedYet = "Open Fortnite once first";
 
         public static readonly string[] AllKeys =
         {
-            Render + "|PreferredFeatureLevel",
+            Render + "|PreferredFeatureLevel", Fast + "|MeshQuality",
             Main + "|FullscreenMode", Main + "|LastConfirmedFullscreenMode", Main + "|PreferredFullscreenMode",
             Main + "|ResolutionSizeX", Main + "|ResolutionSizeY",
             Main + "|LastUserConfirmedResolutionSizeX", Main + "|LastUserConfirmedResolutionSizeY",
@@ -458,7 +456,9 @@ namespace WyTweaks
             Main + "|bUseDynamicResolution", Main + "|bUseHDRDisplayOutput",
             Scale + "|sg.ViewDistanceQuality", Scale + "|sg.TextureQuality",
             Scale + "|sg.ShadowQuality", Scale + "|sg.GlobalIlluminationQuality", Scale + "|sg.ReflectionQuality",
-            Scale + "|sg.PostProcessQuality", Scale + "|sg.EffectsQuality", Scale + "|sg.AntiAliasingQuality"
+            Scale + "|sg.PostProcessQuality", Scale + "|sg.EffectsQuality", Scale + "|sg.AntiAliasingQuality",
+            Scale + "|sg.FoliageQuality", Scale + "|sg.ShadingQuality", Scale + "|sg.LandscapeQuality", Scale + "|sg.ResolutionQuality",
+            Main + "|PotentiallyUpscaledResolutionQuality", Main + "|NeverUpscaledResolutionQuality"
         };
 
         public static List<IniEdit> Fullscreen(Ini ini)
@@ -489,6 +489,14 @@ namespace WyTweaks
         public static List<IniEdit> Performance(Ini ini)
         {
             return new List<IniEdit> { new IniEdit(Render, "PreferredFeatureLevel", "es31") { Add = true } };
+        }
+
+        /// <summary>Meshes on Low gives builds their simple shapes. The game only uses it in Performance mode.</summary>
+        public static List<IniEdit> PotatoBuilds(Ini ini)
+        {
+            List<IniEdit> e = Performance(ini);
+            e.Add(new IniEdit(Fast, "MeshQuality", "0") { Add = true });
+            return e;
         }
 
         /// <summary>A tweak that sets fixed values, written as "Key=Value". Keys with a dot are quality levels.</summary>
@@ -625,6 +633,17 @@ namespace WyTweaks
         {
             Sticky a = new Sticky { Size = 8, Flags = ReadInt(@"Control Panel\Desktop\WindowMetrics", "MinAnimate", 1) };
             SystemParametersInfo(0x0049, 8, ref a, 2);
+        }
+
+        public static void ReloadMenus()
+        {
+            SystemParametersInfo(0x006B, (uint)ReadInt(@"Control Panel\Desktop", "MenuShowDelay", 400), null, 2);
+        }
+
+        public static void ReloadKeyRepeat()
+        {
+            SystemParametersInfo(0x0017, (uint)ReadInt(@"Control Panel\Keyboard", "KeyboardDelay", 1), null, 2);
+            SystemParametersInfo(0x000B, (uint)ReadInt(@"Control Panel\Keyboard", "KeyboardSpeed", 31), null, 2);
         }
 
         /// <summary>Tells Windows that a look setting changed, so nobody has to sign out.</summary>

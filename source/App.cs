@@ -21,17 +21,23 @@ namespace WyTweaks
     {
         public static List<Outcome> Apply(IEnumerable<Tweak> tweaks, Backup b)
         {
-            return Each(tweaks, t =>
+            List<Tweak> all = tweaks.ToList();
+            List<Outcome> done = Each(all.Where(t => !(t is SystemTweak)), t =>
             {
                 t.Apply(b);
                 if (!t.IsOn()) throw new InvalidOperationException("Windows didn't keep the change.");
             });
+            done.AddRange(SystemTweak.ApplyAll(all.OfType<SystemTweak>().ToList(), b));
+            return done;
         }
 
         public static List<Outcome> Undo(IEnumerable<Tweak> tweaks, Backup b)
         {
             // Last one first: two tweaks can change the same setting, and the oldest saved value has to win.
-            return Each(tweaks.Where(t => b.Has(t.Id)).Reverse(), t => t.Undo(b));
+            List<Tweak> all = tweaks.Where(t => b.Has(t.Id)).Reverse().ToList();
+            List<Outcome> done = Each(all.Where(t => !(t is SystemTweak)), t => t.Undo(b));
+            done.AddRange(SystemTweak.UndoAll(all.OfType<SystemTweak>().ToList(), b));
+            return done;
         }
 
         static List<Outcome> Each(IEnumerable<Tweak> tweaks, Action<Tweak> work)

@@ -1,6 +1,6 @@
-// The parts of the PC that are neither the registry nor a file: the monitor, NVIDIA's
-// driver, GPU scheduling and the BIOS. This is also the only file with code that
-// runs as administrator (class Admin), and it can do exactly two things.
+// The parts of the PC that are not the user's own settings: the monitor, NVIDIA's driver,
+// settings for the whole PC, and the BIOS. This is also the only file with code that runs
+// as administrator (class Admin). What it may change is the list in SystemSettings.
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -8,8 +8,10 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 
 namespace WyTweaks
@@ -20,10 +22,14 @@ namespace WyTweaks
         public static Func<DisplayMode> Mode = Native.CurrentMode;
         public static Func<int> BestHz = Native.BestHz;
         public static Action<int> SetHz = Native.SetHz;
-        public static Func<string> ReadNvidia = Nvidia.ReadPower;
-        public static Action<string> WriteNvidia = Nvidia.WritePower;
+        /// <summary>One of NVIDIA's settings for Fortnite. Null without an NVIDIA driver.</summary>
+        public static Func<uint, string> ReadNvidia = Nvidia.Read;
+        public static Action<Dictionary<uint, string>> WriteNvidia = Nvidia.Write;
         public static Func<GpuScheduling> Scheduling = GpuScheduling.Read;
-        public static Action<string> WriteScheduling = v => Admin.Ask(Admin.Gpu, v);
+        public static Func<string, string> ReadSystem = SystemSettings.Read;
+        /// <summary>Gets parts like "gpu=2". Windows asks for permission once for all of them.</summary>
+        public static Action<string[]> WriteSystem = parts => Admin.Ask(Admin.Set, string.Join(" ", parts));
+        public static Func<string[], string[]> CableSettings = SystemSettings.OfCableCard;
         public static Func<bool> HasUefi = Native.HasUefi;
     }
 
@@ -57,16 +63,210 @@ namespace WyTweaks
         }
     }
 
+    /// <summary>Changes one or more of NVIDIA's settings, only for Fortnite.</summary>
+    public sealed class NvidiaTweak : Tweak
+    {
+        public Dictionary<uint, string> Wanted;
+
+        // Version 1.2 only knew the power setting and saved it as "value".
+        static string Item(uint id) { return id == Nvidia.PowerMode ? "value" : id.ToString("X8"); }
+
+        public override string WhyNot()
+        {
+            return Checkup.HasNvidia() && Machine.ReadNvidia(Wanted.Keys.First()) != null ? null : "Needs an NVIDIA card";
+        }
+        public override bool IsOn() { return Wanted.All(w => Machine.ReadNvidia(w.Key) == w.Value); }
+        public override void Apply(Backup b)
+        {
+            foreach (uint id in Wanted.Keys) b.Remember(Id, Item(id), Machine.ReadNvidia(id));
+            b.Save();
+            Machine.WriteNvidia(Wanted);
+        }
+        public override void Undo(Backup b)
+        {
+            Dictionary<uint, string> old = new Dictionary<uint, string>();
+            string saved;
+            foreach (uint id in Wanted.Keys) if (b.TryGet(Id, Item(id), out saved)) old[id] = saved;
+            if (old.Count > 0) Machine.WriteNvidia(old);
+            b.Forget(Id);
+        }
+    }
+
+    // ------------------------------------------------------------------ settings for the whole PC
+
+    /// <summary>
+    /// Every setting the administrator part can change, and which values it takes.
+    /// Nothing outside this list gets written, whatever the command line says.
+    /// </summary>
+    public static class SystemSettings
+    {
+        const string Cards = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\";
+        public const string None = "none";
+
+        // Names that network cards use for sleeping and for collecting packets before they tell Windows.
+        public static readonly string[] CardSleep = { "*EEE", "AdvancedEEE", "EEELinkAdvertisement", "EnableGreenEthernet", "PowerSavingMode", "*SelectiveSuspend" };
+        public static readonly string[] CardWait = { "*InterruptModeration" };
+
+        sealed class Setting
+        {
+            public string Path, Name, Values;
+            public bool OwnKey;     // the key is only there for this setting, so undo removes it when it's empty
+            public bool Card;       // a network card's setting: saved as text, and only changed when it exists
+        }
+
+        static Setting Find(string id)
+        {
+            switch (id)
+            {
+                case "gpu": return new Setting { Path = @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", Name = "HwSchMode", Values = "0|1|2" };
+                case "updates": return new Setting { Path = @"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", Name = "DODownloadMode", Values = @"\d{1,3}", OwnKey = true };
+                case "reserve": return new Setting { Path = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", Name = "SystemResponsiveness", Values = @"\d{1,3}" };
+                case "throttle": return new Setting { Path = @"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling", Name = "PowerThrottlingOff", Values = "0|1", OwnKey = true };
+                case "widgets": return new Setting { Path = @"SOFTWARE\Policies\Microsoft\Dsh", Name = "AllowNewsAndInterests", Values = "0|1", OwnKey = true };
+                case "edge-boost": return new Setting { Path = @"SOFTWARE\Policies\Microsoft\Edge", Name = "StartupBoostEnabled", Values = "0|1", OwnKey = true };
+                case "edge-behind": return new Setting { Path = @"SOFTWARE\Policies\Microsoft\Edge", Name = "BackgroundModeEnabled", Values = "0|1", OwnKey = true };
+                case "faststart": return new Setting { Path = @"SYSTEM\CurrentControlSet\Control\Session Manager\Power", Name = "HiberbootEnabled", Values = "0|1" };
+            }
+            Match card = Regex.Match(id, @"^card-(\d{4})-([*A-Za-z]+)\z");
+            if (!card.Success || !CardSleep.Concat(CardWait).Contains(card.Groups[2].Value)) return null;
+            return new Setting { Path = Cards + card.Groups[1].Value, Name = card.Groups[2].Value, Values = @"\d{1,3}", Card = true };
+        }
+
+        /// <summary>The value as text, or "none" when Windows has no value there.</summary>
+        public static string Read(string id)
+        {
+            Setting s = Find(id);
+            using (RegistryKey k = Registry.LocalMachine.OpenSubKey(s.Path))
+            {
+                object v = k == null ? null : k.GetValue(s.Name);
+                return v == null ? None : v is int ? ((uint)(int)v).ToString() : v.ToString();
+            }
+        }
+
+        /// <summary>Is this a setting from the list, with a value it takes? Written as "gpu=2".</summary>
+        public static bool Known(string part)
+        {
+            int cut = part.LastIndexOf('=');
+            Setting s = cut < 0 ? null : Find(part.Substring(0, cut));
+            return s != null && Regex.IsMatch(part.Substring(cut + 1), "^(" + s.Values + (s.Card ? "" : "|" + None) + @")\z", RegexOptions.CultureInvariant);
+        }
+
+        /// <summary>Only works in the administrator part.</summary>
+        public static void Write(string part)
+        {
+            int cut = part.LastIndexOf('=');
+            string value = part.Substring(cut + 1);
+            Setting s = Find(part.Substring(0, cut));
+            if (s.Card)
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(s.Path, true))
+                    if (k != null && k.GetValue(s.Name) is string) k.SetValue(s.Name, value, RegistryValueKind.String);
+                return;
+            }
+            if (value != None)
+            {
+                using (RegistryKey k = Registry.LocalMachine.CreateSubKey(s.Path)) k.SetValue(s.Name, int.Parse(value), RegistryValueKind.DWord);
+                return;
+            }
+            bool empty = false;
+            using (RegistryKey k = Registry.LocalMachine.OpenSubKey(s.Path, true))
+            {
+                if (k == null) return;
+                k.DeleteValue(s.Name, false);
+                empty = k.ValueCount == 0 && k.SubKeyCount == 0;
+            }
+            if (empty && s.OwnKey) Registry.LocalMachine.DeleteSubKey(s.Path, false);
+        }
+
+        /// <summary>Which of these settings the network card with the cable has.</summary>
+        public static string[] OfCableCard(string[] names)
+        {
+            HashSet<string> cables = new HashSet<string>(NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType == NetworkInterfaceType.Ethernet)
+                .Select(n => n.Id), StringComparer.OrdinalIgnoreCase);
+            List<string> found = new List<string>();
+            using (RegistryKey all = Registry.LocalMachine.OpenSubKey(Cards.TrimEnd('\\')))
+            {
+                if (all == null) return new string[0];
+                foreach (string card in all.GetSubKeyNames().Where(n => Regex.IsMatch(n, @"^\d{4}$")))
+                    using (RegistryKey k = all.OpenSubKey(card))
+                    {
+                        const int real = 4;     // a card you can touch, not one made by a VPN
+                        object kind = k.GetValue("Characteristics");
+                        if (!cables.Contains(k.GetValue("NetCfgInstanceId") as string ?? "") || !(kind is int) || ((int)kind & real) == 0) continue;
+                        found.AddRange(names.Where(n => k.GetValue(n) is string).Select(n => "card-" + card + "-" + n));
+                    }
+            }
+            return found.ToArray();
+        }
+    }
+
+    /// <summary>A tweak that needs permission. Several of them share one question from Windows.</summary>
+    public sealed class SystemTweak : Tweak
+    {
+        public Func<string> Blocker;
+        public Func<bool> On;
+        public string[] Settings;
+        public string Value;
+
+        public SystemTweak() { Group = Groups.System; Extra = true; }
+
+        // Version 1.2 saved GPU scheduling as "value".
+        static string Item(string setting) { return setting == "gpu" ? "value" : setting; }
+
+        public override string WhyNot() { return Settings.Length == 0 ? "Not with this network card" : Blocker == null ? null : Blocker(); }
+        public override bool IsOn() { return On != null ? On() : Settings.All(s => Machine.ReadSystem(s) == Value); }
+        public override void Apply(Backup b) { Must(ApplyAll(new List<SystemTweak> { this }, b)); }
+        public override void Undo(Backup b) { Must(UndoAll(new List<SystemTweak> { this }, b)); }
+
+        static void Must(List<Outcome> r) { if (r[0].Error != null) throw new InvalidOperationException(r[0].Error); }
+
+        static string Send(IEnumerable<string> parts)
+        {
+            try { Machine.WriteSystem(parts.ToArray()); return null; }
+            catch (Exception e) { return e.Message; }
+        }
+
+        public static List<Outcome> ApplyAll(List<SystemTweak> tweaks, Backup b)
+        {
+            if (tweaks.Count == 0) return new List<Outcome>();
+            foreach (SystemTweak t in tweaks)
+                foreach (string s in t.Settings) b.Remember(t.Id, Item(s), Machine.ReadSystem(s));
+            b.Save();
+            string error = Send(tweaks.SelectMany(t => t.Settings.Select(s => s + "=" + t.Value)));
+            return tweaks.Select(t =>
+            {
+                Outcome o = new Outcome { Tweak = t, Error = error };
+                if (error == null && !t.IsOn()) o.Error = "Windows didn't keep the change.";
+                // Nothing changed, so there is nothing to undo either.
+                if (o.Error != null && t.Saved(b).All(p => Machine.ReadSystem(p.Key) == p.Value)) b.Forget(t.Id);
+                return o;
+            }).ToList();
+        }
+
+        public static List<Outcome> UndoAll(List<SystemTweak> tweaks, Backup b)
+        {
+            if (tweaks.Count == 0) return new List<Outcome>();
+            string error = Send(tweaks.SelectMany(t => t.Saved(b).Select(p => p.Key + "=" + p.Value)));
+            if (error == null) foreach (SystemTweak t in tweaks) b.Forget(t.Id);
+            return tweaks.Select(t => new Outcome { Tweak = t, Error = error }).ToList();
+        }
+
+        IEnumerable<KeyValuePair<string, string>> Saved(Backup b)
+        {
+            return b.Items(Id).Select(p => new KeyValuePair<string, string>(p.Key == "value" ? "gpu" : p.Key, p.Value));
+        }
+    }
+
     // ------------------------------------------------------------------ with permission
 
     /// <summary>
-    /// Two things need administrator rights. Windows asks the person first, then this
-    /// same exe runs once more, does that one thing and closes.
+    /// The part with administrator rights. Windows asks the person first, then this
+    /// same exe runs once more, does what it was asked and closes.
     /// </summary>
     public static class Admin
     {
-        public const string Gpu = "--admin-gpu", Bios = "--admin-bios";
-        const string Graphics = @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+        public const string Set = "--admin-set", Bios = "--admin-bios";
 
         /// <summary>The normal side: ask Windows and wait for the answer.</summary>
         public static void Ask(string verb, string value)
@@ -97,13 +297,11 @@ namespace WyTweaks
         {
             try
             {
-                if (args.Length == 2 && args[0] == Gpu && new[] { "none", "0", "1", "2" }.Contains(args[1]))
+                if (args.Length > 1 && args[0] == Set)
                 {
-                    using (RegistryKey k = Registry.LocalMachine.OpenSubKey(Graphics, true))
-                    {
-                        if (args[1] == "none") k.DeleteValue("HwSchMode", false);
-                        else k.SetValue("HwSchMode", int.Parse(args[1]), RegistryValueKind.DWord);
-                    }
+                    // One wrong part and nothing at all gets written.
+                    if (!args.Skip(1).All(SystemSettings.Known)) return 2;
+                    foreach (string part in args.Skip(1)) SystemSettings.Write(part);
                     return 0;
                 }
                 if (args.Length == 1 && args[0] == Bios)
@@ -228,15 +426,16 @@ namespace WyTweaks
     // ------------------------------------------------------------------ NVIDIA
 
     /// <summary>
-    /// The power setting in NVIDIA's own Fortnite profile, the same one the NVIDIA App shows.
+    /// Settings in NVIDIA's own Fortnite profile, the same ones the NVIDIA App uses.
     /// Numbers and layouts are from NVIDIA's public headers, github.com/NVIDIA/nvapi.
     /// </summary>
     public static class Nvidia
     {
-        const uint PowerMode = 0x1057EB71;
+        public const uint PowerMode = 0x1057EB71, FilterQuality = 0x00CE2691, FilterSamples = 0x00E73211, FilterShortcut = 0x0084CD70,
+                          TextureBias = 0x00738E8F, TextureBiasAuto = 0x00638E8F, TextureBiasMode = 0x10D48A85;
         const int NotInProfile = -160, NoProfile = -166;
         const int SettingSize = 12320, AppSize = 12296, Text = 4096;
-        public const string Max = "1", None = "none";
+        public const string None = "none";
 
         [DllImport("nvapi64.dll", EntryPoint = "nvapi_QueryInterface", CallingConvention = CallingConvention.Cdecl)] static extern IntPtr Query(uint id);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int Plain();
@@ -267,43 +466,60 @@ namespace WyTweaks
             return b;
         }
 
+        static readonly uint[] Used = { PowerMode, FilterQuality, FilterSamples, FilterShortcut, TextureBias, TextureBiasAuto, TextureBiasMode };
+        static Dictionary<uint, string> known;
+        static DateTime asked;
+
         /// <summary>The value set for Fortnite itself, "none" when Fortnite follows the general setting, null without an NVIDIA driver.</summary>
-        public static string ReadPower()
+        public static string Read(uint id)
         {
-            string value = null;
-            try { InProfile((session, profile) => { value = Get(session, profile); return false; }); }
-            catch (DllNotFoundException) { return null; }
-            catch (EntryPointNotFoundException) { return null; }
-            catch (BadImageFormatException) { return null; }
-            return value;
+            // Opening the driver's list takes a moment, and the window asks for every setting at once.
+            Dictionary<uint, string> all = known;
+            if (all == null || (DateTime.UtcNow - asked).TotalSeconds > 2)
+            {
+                all = new Dictionary<uint, string>();
+                try { InProfile((session, profile) => { foreach (uint u in Used) all[u] = Get(session, profile, u); return false; }); }
+                catch (DllNotFoundException) { all.Clear(); }
+                catch (EntryPointNotFoundException) { all.Clear(); }
+                catch (BadImageFormatException) { all.Clear(); }
+                known = all;
+                asked = DateTime.UtcNow;
+            }
+            string value;
+            return all.TryGetValue(id, out value) ? value : null;
         }
 
-        static string Get(IntPtr session, IntPtr profile)
+        static string Get(IntPtr session, IntPtr profile, uint id)
         {
             byte[] s = Struct(SettingSize);
-            int r = Function<GetSetting>(0x73BF8338)(session, profile, PowerMode, s);
+            int r = Function<GetSetting>(0x73BF8338)(session, profile, id, s);
             if (r == NotInProfile) return None;
             Must(r);
             // Location 0 means the value sits in this profile. Anything else is inherited.
             return BitConverter.ToInt32(s, 4 + Text + 8) != 0 ? None : BitConverter.ToUInt32(s, 4 + Text + 20 + 4100).ToString();
         }
 
-        public static void WritePower(string value)
+        public static void Write(Dictionary<uint, string> values)
         {
+            known = null;
             InProfile((session, profile) =>
             {
-                if (value == None)
+                foreach (KeyValuePair<uint, string> v in values)
                 {
-                    int r = Function<DropSetting>(0x53F0381E)(session, profile, PowerMode);
-                    if (r != NotInProfile) Must(r);
-                    return true;
+                    if (v.Value == None)
+                    {
+                        int r = Function<DropSetting>(0x53F0381E)(session, profile, v.Key);
+                        if (r != NotInProfile) Must(r);
+                        continue;
+                    }
+                    byte[] s = Struct(SettingSize);
+                    BitConverter.GetBytes(v.Key).CopyTo(s, 4 + Text);
+                    BitConverter.GetBytes(uint.Parse(v.Value)).CopyTo(s, 4 + Text + 20 + 4100);
+                    Must(Function<PutSetting>(0x577DD202)(session, profile, s));
                 }
-                byte[] s = Struct(SettingSize);
-                BitConverter.GetBytes(PowerMode).CopyTo(s, 4 + Text);
-                BitConverter.GetBytes(uint.Parse(value)).CopyTo(s, 4 + Text + 20 + 4100);
-                Must(Function<PutSetting>(0x577DD202)(session, profile, s));
                 return true;
             });
+            known = null;
         }
 
         /// <summary>Opens Fortnite's profile. The work returns true when its changes should be saved.</summary>

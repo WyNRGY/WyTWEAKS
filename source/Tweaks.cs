@@ -2,14 +2,18 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.NetworkInformation;
 
 namespace WyTweaks
 {
     public static class Groups
     {
         public const string Fortnite = "Fortnite";
+        public const string Potato = "Potato";
         public const string Windows = "Windows";
+        public const string System = "System";
         public const string Startup = "Startup";
+        public static readonly string[] All = { Fortnite, Potato, Windows, System, Startup };
     }
 
     public static class Tweaks
@@ -33,7 +37,7 @@ namespace WyTweaks
             all.Add(new FortniteTweak
             {
                 Id = "fn-perf", Title = "Performance mode",
-                Detail = "The biggest FPS win in the game. Fortnite looks simpler. For even more, set Meshes to Low in its video settings",
+                Detail = "The biggest FPS win in the game. Fortnite looks simpler. For even more, see Potato mode",
                 Wanted = Fortnite.Performance
             });
             all.Add(new FortniteTweak
@@ -51,13 +55,17 @@ namespace WyTweaks
                 Wanted = Fortnite.Set("LatencyTweak2=2", "bEnableDLSSFrameGeneration=False"),
                 Blocker = () => Checkup.HasNvidia() ? null : "Needs an NVIDIA card"
             });
-            all.Add(new CallTweak
+            all.Add(new NvidiaTweak
             {
                 Id = "nvidia", Group = Groups.Fortnite, Title = "Graphics card at full speed",
                 Detail = "NVIDIA's Prefer maximum performance, only while Fortnite is open",
-                Blocker = () => Checkup.HasNvidia() && Machine.ReadNvidia() != null ? null : "Needs an NVIDIA card",
-                Read = () => Machine.ReadNvidia(), Write = v => Machine.WriteNvidia(v),
-                Want = () => Nvidia.Max, On = () => Machine.ReadNvidia() == Nvidia.Max
+                Wanted = new Dictionary<uint, string> { { Nvidia.PowerMode, "1" } }
+            });
+            all.Add(new NvidiaTweak
+            {
+                Id = "nvidia-filter", Group = Groups.Fortnite, Title = "Fast texture filtering",
+                Detail = "NVIDIA's High performance setting, only for Fortnite. Floors look a bit rougher from the side",
+                Wanted = new Dictionary<uint, string> { { Nvidia.FilterQuality, "20" }, { Nvidia.FilterSamples, "1" }, { Nvidia.FilterShortcut, "1" } }
             });
             all.Add(new FortniteTweak
             {
@@ -109,6 +117,36 @@ namespace WyTweaks
                 all.Add(fso);
             }
 
+            // ---------------------------------------------------------- Potato mode
+            all.Add(new FortniteTweak
+            {
+                Id = "potato-builds", Group = Groups.Potato, Title = "Potato builds", Extra = true,
+                Detail = "Performance mode with Meshes on Low. Builds and houses turn into simple blocks, like on a phone",
+                Wanted = Fortnite.PotatoBuilds
+            });
+            all.Add(new FortniteTweak
+            {
+                Id = "potato-graphics", Group = Groups.Potato, Title = "Potato graphics", Extra = true,
+                Detail = "Every graphics setting in the game on its lowest, also textures, view distance and trees",
+                Wanted = Fortnite.Set("bMotionBlur=False", "bShowGrass=False", "bUseNanite=False",
+                    "sg.ViewDistanceQuality=0", "sg.TextureQuality=0", "sg.ShadowQuality=0", "sg.GlobalIlluminationQuality=0",
+                    "sg.ReflectionQuality=0", "sg.PostProcessQuality=0", "sg.EffectsQuality=0", "sg.AntiAliasingQuality=0",
+                    "sg.FoliageQuality=0", "sg.ShadingQuality=0", "sg.LandscapeQuality=0")
+            });
+            all.Add(new FortniteTweak
+            {
+                Id = "potato-pixels", Group = Groups.Potato, Title = "Fewer pixels", Extra = true,
+                Detail = "3D resolution at 75%. Only helps when the graphics card is the slow part, and players far away get blurry",
+                Wanted = Fortnite.Set("bUseDynamicResolution=False", "sg.ResolutionQuality=75",
+                    "PotentiallyUpscaledResolutionQuality=75.000000", "NeverUpscaledResolutionQuality=75.000000")
+            });
+            all.Add(new NvidiaTweak
+            {
+                Id = "potato-textures", Group = Groups.Potato, Title = "Melted textures", Extra = true,
+                Detail = "NVIDIA's driver smears walls and floors into flat colors. It doesn't work on every PC, and Epic never said if it's okay in tournaments",
+                Wanted = new Dictionary<uint, string> { { Nvidia.TextureBias, "24" }, { Nvidia.TextureBiasAuto, "0" }, { Nvidia.TextureBiasMode, "8" } }
+            });
+
             // ---------------------------------------------------------- Windows
             all.Add(new CallTweak
             {
@@ -118,8 +156,6 @@ namespace WyTweaks
                 Read = () => Machine.Mode().Hz.ToString(), Write = v => Machine.SetHz(int.Parse(v)),
                 Want = () => Machine.BestHz().ToString(), On = () => Machine.BestHz() <= Machine.Mode().Hz + 1
             });
-            all.Add(new PowerPlanTweak());
-            all.Add(new UsbPowerTweak());
             all.Add(Reg("gamemode", Groups.Windows, "Game Mode",
                 "Holds back Windows Update and background work while a game is open",
                 Number(@"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1, true)));
@@ -172,20 +208,37 @@ namespace WyTweaks
             store.Blocker = () => Native.WindowsBuild() < 22000 ? null : "Windows 10 only";
             all.Add(store);
 
+            all.Add(Reg("calls", Groups.Windows, "Calls don't turn the game down",
+                "Windows makes everything else quieter as soon as you join a voice call. This stops that",
+                Number(@"Software\Microsoft\Multimedia\Audio", "UserDuckingPreference", 3, false)));
+
             all.Add(Reg("ads", Groups.Windows, "No surprise apps or tips",
                 "Windows stops installing suggested apps and showing ads in the Start menu",
                 Number(Ads, "SilentInstalledAppsEnabled", 0, false), Number(Ads, "SystemPaneSuggestionsEnabled", 0, false),
                 Number(Ads, "SoftLandingEnabled", 0, false), Number(Ads, "SubscribedContent-338388Enabled", 0, false),
                 Number(Ads, "SubscribedContent-338389Enabled", 0, false)));
 
-            all.Add(Optional(new CallTweak
-            {
-                Id = "scheduling", Group = Groups.Windows, Title = "GPU scheduling", Restart = true,
-                Detail = "Helps some PCs, does nothing on others. Windows asks for permission, and it counts after a restart",
-                Blocker = () => Machine.Scheduling().Supported ? null : "Not with this graphics card",
-                Read = () => Machine.Scheduling().Saved, Write = v => Machine.WriteScheduling(v), Want = () => "2",
-                On = () => { GpuScheduling g = Machine.Scheduling(); return g.Saved == "2" || (g.Saved == "none" && g.Running); }
-            }));
+            all.Add(Optional(Reg("recorder", Groups.Windows, "Xbox recording completely off",
+                "Game Bar can't record at all anymore, also not when you ask it to. Use this if you clip with something else",
+                Number(@"System\GameConfigStore", "GameDVR_Enabled", 0, false),
+                Number(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, false))));
+
+            RegistryTweak menus = Reg("menus", Groups.Windows, "Menus open right away",
+                "Windows waits almost half a second before it opens a menu inside a menu. For the desktop, not for FPS",
+                new RegEdit
+                {
+                    Path = @"Control Panel\Desktop", Name = "MenuShowDelay", Next = o => "50",
+                    Ok = o => { int ms; return int.TryParse(o as string, out ms) && ms <= 50; }
+                });
+            menus.AfterChange = Native.ReloadMenus;
+            all.Add(Optional(menus));
+
+            RegistryTweak keys = Reg("keyrepeat", Groups.Windows, "Fastest key repeat",
+                "A key you hold starts repeating sooner. You notice it when typing, not in the game",
+                Word(@"Control Panel\Keyboard", "KeyboardDelay", "0"), Word(@"Control Panel\Keyboard", "KeyboardSpeed", "31"));
+            keys.AfterChange = Native.ReloadKeyRepeat;
+            all.Add(Optional(keys));
+
             all.Add(Optional(Reg("xboxbutton", Groups.Windows, "Xbox button stays in the game",
                 "Pressing it on your controller no longer opens Game Bar",
                 Number(@"Software\Microsoft\GameBar", "UseNexusForGameBarEnabled", 0, false))));
@@ -203,8 +256,101 @@ namespace WyTweaks
             end.Blocker = () => Native.WindowsBuild() >= 22631 ? null : "Needs a newer Windows 11";
             all.Add(Optional(end));
 
+            all.AddRange(ForTheWholePc());
             all.AddRange(StartupApps.All());
             return all;
+        }
+
+        static IEnumerable<Tweak> ForTheWholePc()
+        {
+            // The power plan first: the others change the plan that is active by then.
+            yield return new PowerPlanTweak();
+            yield return new PlanTweak
+            {
+                Id = "usb", Title = "USB ports stay awake",
+                Detail = "Stops Windows from putting your mouse, keyboard or controller to sleep to save power",
+                Part = new Guid("2a737441-1930-4402-8d77-b2bebba308a3"), Setting = new Guid("48e6b7a6-50f5-4782-a5d4-53bb8f07e226")
+            };
+            yield return new PlanTweak
+            {
+                Id = "pcie", Title = "Graphics card connection stays awake",
+                Detail = "Turns off PCIe power saving, so the card doesn't have to wake up first",
+                Part = new Guid("501a4d13-42af-4429-9fd1-a8218c268e20"), Setting = new Guid("ee12f906-d277-404b-b6da-e5fa1a576df5")
+            };
+            yield return new PlanTweak
+            {
+                Id = "wifi", Title = "Wi-Fi at full power",
+                Detail = "Stops the Wi-Fi card from saving power, which can cause ping spikes",
+                Part = new Guid("19cbb8fa-5279-450e-9fac-8a3d5fedd0c1"), Setting = new Guid("12bbebe6-58d6-4636-95bb-3217ef867c1a"),
+                Blocker = () => NetworkInterface.GetAllNetworkInterfaces().Any(n =>
+                    n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 && n.OperationalStatus == OperationalStatus.Up) ? null : "Not on Wi-Fi"
+            };
+            yield return Optional(new PlanTweak
+            {
+                Id = "cores", Title = "All processor cores stay awake", Want = 100,
+                Detail = "Windows no longer parks cores it doesn't need. The PC gets a bit warmer. The High performance plan does this already",
+                Part = new Guid("54533251-82be-4824-96c1-47b60b740d00"), Setting = new Guid("0cc5b647-c1df-4637-891a-dec35c318583"),
+                Blocker = () => Checkup.SplitCpu ? Checkup.SplitCpuNote : null
+            });
+
+            yield return new SystemTweak
+            {
+                Id = "updates", Title = "No sharing updates with other PCs",
+                Detail = "Windows can use your internet to send updates to strangers. You still get every update yourself",
+                Settings = new[] { "updates" }, Value = "0"
+            };
+            yield return new SystemTweak
+            {
+                Id = "card-sleep", Title = "Network card stays awake", Restart = true,
+                Detail = "Turns off the power saving of the card your cable is in. It can cause small ping spikes",
+                Settings = Machine.CableSettings(SystemSettings.CardSleep), Value = "0"
+            };
+            yield return new SystemTweak
+            {
+                Id = "scheduling", Title = "GPU scheduling", Restart = true,
+                Detail = "The graphics card plans its own work. Helps some PCs, does nothing on others",
+                Blocker = () => Machine.Scheduling().Supported ? null : "Not with this graphics card",
+                Settings = new[] { "gpu" }, Value = "2",
+                On = () => { string saved = Machine.ReadSystem("gpu"); return saved == "2" || (saved == SystemSettings.None && Machine.Scheduling().Running); }
+            };
+            yield return new SystemTweak
+            {
+                Id = "edge", Title = "Edge only runs when you open it",
+                Detail = "It normally starts with Windows and waits in memory. Edge will say it's managed by your organization, and that's this",
+                Settings = new[] { "edge-boost", "edge-behind" }, Value = "0"
+            };
+            yield return new SystemTweak
+            {
+                Id = "widgets", Title = "Widgets off", Restart = true,
+                Detail = "Weather and news on the taskbar keep several programs open. Microsoft only promises this for Windows Pro, so on Home it may do nothing",
+                Blocker = () => Native.WindowsBuild() >= 22000 ? null : "Needs Windows 11",
+                Settings = new[] { "widgets" }, Value = "0"
+            };
+            yield return new SystemTweak
+            {
+                Id = "faststart", Title = "Real shutdown",
+                Detail = "Windows normally only half shuts down, so old problems come back the next day. Starting takes a few seconds longer",
+                Settings = new[] { "faststart" }, Value = "0"
+            };
+            yield return new SystemTweak
+            {
+                Id = "throttle", Title = "Apps behind the game keep their speed", Restart = true,
+                Detail = "For people who stream or record. Windows stops slowing down OBS or Discord to save power",
+                Blocker = () => Native.HasBattery() ? "Empties a laptop battery" : null,
+                Settings = new[] { "throttle" }, Value = "1"
+            };
+            yield return new SystemTweak
+            {
+                Id = "reserve", Title = "Less processor time set aside", Restart = true,
+                Detail = "Windows keeps 20% free for background work while sound or video plays. This makes it 10%, the lowest it accepts. A small one",
+                Settings = new[] { "reserve" }, Value = "10"
+            };
+            yield return new SystemTweak
+            {
+                Id = "card-wait", Title = "Network card doesn't collect packets", Restart = true,
+                Detail = "Each packet goes to Windows right away. Saves a tiny bit of delay and costs some processor time. Undo it if big downloads make the PC slow",
+                Settings = Machine.CableSettings(SystemSettings.CardWait), Value = "0"
+            };
         }
 
         const string NoFso = "DISABLEDXMAXIMIZEDWINDOWEDMODE";

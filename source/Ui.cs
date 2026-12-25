@@ -39,7 +39,9 @@ namespace WyTweaks
         static readonly string[][] Pages =
         {
             new[] { "Fortnite", "Fortnite", "Changes the game's own settings file. Close Fortnite before you apply", "bar" },
-            new[] { "Windows", "Windows", "Settings that get in the way of games. Windows asks for permission only where it says so", "bar" },
+            new[] { "Potato", "Potato mode", "Ugly on purpose, for weak PCs or as much FPS as possible. Close Fortnite before you apply", "bar" },
+            new[] { "Windows", "Windows", "Settings that get in the way of games", "bar" },
+            new[] { "System", "Power and network", "Settings for the whole PC: power, network, graphics card and what runs in the background", "bar" },
             new[] { "Startup", "Startup apps", "Tick the apps that shouldn't start together with Windows. You can still open them yourself", "bar" },
             new[] { "Pc", "Your PC", "", "bar" },
             new[] { "Guides", "Guides", "What an app can't finish by itself, step by step", "" }
@@ -73,7 +75,10 @@ namespace WyTweaks
                 ApplyThese(Picked(null).ToList());
             };
             // Clearing the choices is a fresh start: nothing optional stays ticked.
-            undo.Click += delegate { Change("Undoing", "Undid", () => Runner.Undo(tweaks, backup), () => choice.Clear(), null); };
+            undo.Click += delegate
+            {
+                Change(Doing("Undoing", tweaks.Where(t => backup.Has(t.Id))), "Undid", () => Runner.Undo(tweaks, backup), () => choice.Clear(), null);
+            };
             Find<Button>("AskYes").Click += delegate { Answer(askedYes); };
             Find<Button>("AskNo").Click += delegate { Answer(askedNo); };
             Find<Grid>("AskLayer").PreviewKeyDown += (o, e) => { if (e.Key == Key.Escape) { e.Handled = true; Answer(askedNo); } };
@@ -214,9 +219,14 @@ namespace WyTweaks
             });
         }
 
+        static string Doing(string what, IEnumerable<Tweak> some)
+        {
+            return some.Any(t => t is SystemTweak) ? what + ". Press Yes when Windows asks for permission" : what;
+        }
+
         void ApplyThese(List<Tweak> some)
         {
-            Change("Applying", "Applied", () => Runner.Apply(some, backup), () => { }, r =>
+            Change(Doing("Applying", some), "Applied", () => Runner.Apply(some, backup), () => { }, r =>
             {
                 Outcome o = r.FirstOrDefault(x => x.Tweak.NeedsYou && x.Error == null);
                 if (o != null) ConfirmPicture(o.Tweak, 15);
@@ -233,7 +243,9 @@ namespace WyTweaks
         {
             int ok = r.Count(o => o.Error == null);
             string s = verb + " " + Count(ok, "tweak") + ".";
-            foreach (Outcome o in r.Where(o => o.Error != null)) s += " " + o.Tweak.Title + ": " + o.Error;
+            // One No to Windows' question stops several tweaks, and they all have the same reason.
+            foreach (IGrouping<string, Outcome> g in r.Where(o => o.Error != null).GroupBy(o => o.Error))
+                s += " " + (g.Count() == 1 ? g.First().Tweak.Title : Count(g.Count(), "tweak") + " didn't work") + ": " + g.Key;
             if (r.Any(o => o.Error == null && o.Tweak.Restart)) s += " Restart your PC to finish.";
             Tell(s, r.Any(o => o.Error != null));
         }
@@ -256,7 +268,7 @@ namespace WyTweaks
         void Refresh()
         {
             picks.Clear();
-            foreach (string group in new[] { Groups.Fortnite, Groups.Windows, Groups.Startup })
+            foreach (string group in Groups.All)
             {
                 StackPanel list = Find<StackPanel>(group + "List");
                 list.Children.Clear();
@@ -273,7 +285,8 @@ namespace WyTweaks
                 else
                 {
                     Section(list, "Good for almost everyone", mine.Where(t => !t.Extra).ToList());
-                    Section(list, "Only if you want it", mine.Where(t => t.Extra).ToList());
+                    Section(list, group == Groups.Potato ? null : "Only if you want it", mine.Where(t => t.Extra && !(t is SystemTweak)).ToList());
+                    Section(list, "Needs permission. Windows asks once for all of them", mine.Where(t => t is SystemTweak).ToList());
                 }
             }
             undo.IsEnabled = tweaks.Any(t => backup.Has(t.Id));
@@ -284,9 +297,12 @@ namespace WyTweaks
         {
             Border block = Block(mine);
             if (block == null) return;
-            TextBlock head = Text(title, 14, true, false);
-            head.Margin = new Thickness(0, list.Children.Count == 0 ? 0 : 24, 0, 8);
-            list.Children.Add(head);
+            if (title != null)
+            {
+                TextBlock head = Text(title, 14, true, false);
+                head.Margin = new Thickness(0, list.Children.Count == 0 ? 0 : 24, 0, 8);
+                list.Children.Add(head);
+            }
             list.Children.Add(block);
         }
 
@@ -307,7 +323,7 @@ namespace WyTweaks
             int n = Picked(null).Count();
             apply.IsEnabled = n > 0 && !busy;
             apply.Content = n == 0 ? "Apply" : "Apply " + Count(n, "tweak");
-            foreach (string group in new[] { Groups.Fortnite, Groups.Windows, Groups.Startup })
+            foreach (string group in Groups.All)
             {
                 int mine = Picked(group).Count();
                 Find<RadioButton>(group + "Tab").Tag = mine == 0 ? "" : mine.ToString();
@@ -349,7 +365,7 @@ namespace WyTweaks
             {
                 Button u = new Button { Style = (Style)Window.FindResource("Link"), Content = "Undo", HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0) };
                 AutomationProperties.SetName(u, "Undo " + t.Title);
-                u.Click += delegate { Change("Undoing", "Undid", () => Runner.Undo(new[] { t }, backup), () => choice[t.Id] = false, null); };
+                u.Click += delegate { Change(Doing("Undoing", new[] { t }), "Undid", () => Runner.Undo(new[] { t }, backup), () => choice[t.Id] = false, null); };
                 side.Children.Add(u);
             }
 

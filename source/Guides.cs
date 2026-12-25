@@ -59,6 +59,18 @@ namespace WyTweaks
             });
             g.Add(new Guide
             {
+                Id = "stutter", Title = "Fix stutter after an update",
+                Why = "Fortnite saves little programs for your graphics card, called shaders. After an update the old ones can cause stutter",
+                Steps = new[]
+                {
+                    "Close Fortnite, press the button below and open Temporary files",
+                    "Tick only DirectX Shader Cache and press Remove files",
+                    "Start Fortnite and play a match or two while it builds new ones. They stutter more at first, and that's normal"
+                },
+                ActionLabel = "Open Windows' cleanup", ActionUri = "ms-settings:storagesense"
+            });
+            g.Add(new Guide
+            {
                 Id = "overlays", Title = "Switch off overlays",
                 Why = "Every overlay draws on top of the game and costs a little",
                 Steps = new[] { "Discord: User Settings, Game Overlay, off", "Steam: Settings, In Game, overlay off", "NVIDIA App: Settings, NVIDIA Overlay, off if you don't record clips" }
@@ -76,8 +88,10 @@ namespace WyTweaks
                 Steps = new[]
                 {
                     "Windows security, like Defender, memory integrity and CPU fixes. They keep your account safe, and that's worth more than a few FPS",
-                    "Network registry tweaks, like Nagle and throttling. No good proof they lower ping in Fortnite",
+                    "TCP tweaks, like Nagle. Fortnite's matches don't use TCP, so they can't lower your ping",
+                    "Another DNS. It changes how fast websites open, not your ping",
                     "Timer and boot tweaks, like HPET. They can make stutter worse",
+                    "CPU priority tweaks in the registry. No good proof they do anything on a modern PC",
                     "Deleting Windows parts or services. Hard to undo, and it can break updates",
                     "Overclocking. Too risky for one button"
                 }

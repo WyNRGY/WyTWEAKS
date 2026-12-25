@@ -29,6 +29,28 @@ static class Tests
         using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Root + path)) return k == null ? null : k.GetValue(name);
     }
 
+    static readonly Dictionary<uint, string> nvidia = new Dictionary<uint, string>();
+    static readonly Dictionary<string, string> pc = new Dictionary<string, string>
+    {
+        { "reserve", "20" }, { "faststart", "1" }, { "card-0001-*EEE", "1" }, { "card-0001-PowerSavingMode", "2" }, { "card-0001-*InterruptModeration", "1" }
+    };
+    static int asked;   // how often Windows would have asked for permission
+    static void WritePc(string[] parts)
+    {
+        asked++;
+        foreach (string part in parts)
+        {
+            if (!SystemSettings.Known(part)) throw new InvalidOperationException("not on the list: " + part);
+            int cut = part.LastIndexOf('=');
+            if (part.Substring(cut + 1) == "none") pc.Remove(part.Substring(0, cut)); else pc[part.Substring(0, cut)] = part.Substring(cut + 1);
+        }
+    }
+    static string State()
+    {
+        return string.Join(" ", pc.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value)) + " | " +
+               string.Join(" ", nvidia.OrderBy(x => x.Key).Select(x => x.Key.ToString("X8") + "=" + x.Value));
+    }
+
     [STAThread]
     static int Main(string[] a)
     {
@@ -43,12 +65,18 @@ static class Tests
         Checkup.Gpus = new List<string> { "NVIDIA GeForce RTX 4070" };
         byte[] before = File.ReadAllBytes(cfg);
 
-        // A pretend PC: a 240 Hz monitor on 60 Hz, an NVIDIA card and GPU scheduling off.
-        int hz = 60; string nvidia = "none", scheduling = "none";
+        // A pretend PC: a 240 Hz monitor on 60 Hz, an NVIDIA card, and a network card with two ways to sleep.
+        int hz = 60;
         Machine.Mode = () => { DisplayMode d = Native.CurrentMode(); d.Hz = hz; return d; };
         Machine.BestHz = () => 240; Machine.SetHz = v => hz = v;
-        Machine.ReadNvidia = () => nvidia; Machine.WriteNvidia = v => nvidia = v;
-        Machine.Scheduling = () => new GpuScheduling { Saved = scheduling, Supported = true }; Machine.WriteScheduling = v => scheduling = v;
+        Machine.ReadNvidia = id => nvidia.ContainsKey(id) ? nvidia[id] : "none";
+        Machine.WriteNvidia = v => { foreach (var x in v) if (x.Value == "none") nvidia.Remove(x.Key); else nvidia[x.Key] = x.Value; };
+        Machine.Scheduling = () => new GpuScheduling { Supported = true };
+        Machine.ReadSystem = id => pc.ContainsKey(id) ? pc[id] : "none";
+        Machine.WriteSystem = WritePc;
+        Machine.CableSettings = names => names.Where(n => n == "*EEE" || n == "PowerSavingMode" || n == "*InterruptModeration").Select(n => "card-0001-" + n).ToArray();
+        Checkup.Cpu = "AMD Ryzen 7 7700X 8-Core Processor";
+        string pcBefore = State();
         Machine.HasUefi = () => true;
 
         const string dx = @"Software\Microsoft\DirectX\UserGpuPreferences", mouse = @"Control Panel\Mouse",
@@ -65,18 +93,24 @@ static class Tests
 
         Backup b = new Backup();
         List<Tweak> all = Tweaks.All();
-        // These two change the real power plan, so they are tested with the real app instead.
-        List<Tweak> t = all.Where(x => x.Id != "power" && x.Id != "usb" && (x.Id.StartsWith("fn-") || x.WhyNot() == null)).ToList();
-        foreach (string g in new[] { Groups.Fortnite, Groups.Windows, Groups.Startup }) Console.WriteLine("  " + g + ": " + t.Count(x => x.Group == g) + " usable here");
+        // These change the real power plan, so they are tested with the real app instead.
+        List<Tweak> t = all.Where(x => !(x is PowerPlanTweak) && !(x is PlanTweak) && x.Group != Groups.Potato && (x.Id.StartsWith("fn-") || x.WhyNot() == null)).ToList();
+        List<Tweak> potato = all.Where(x => x.Group == Groups.Potato).ToList(), deep = t.Where(x => x is SystemTweak).ToList();
+        foreach (string g in Groups.All) Console.WriteLine("  " + g + ": " + all.Count(x => x.Group == g && x.WhyNot() == null) + " usable here of " + all.Count(x => x.Group == g));
         Check("every tweak has its own id, a title and a description", all.Select(x => x.Id).Distinct().Count() == all.Count && all.All(x => x.Title.Length > 0 && x.Detail.Length > 0 && x.Group != null));
         Check("all nine Fortnite tweaks work with this file", t.Count(x => x.Id.StartsWith("fn-") && x.WhyNot() == null) == 9);
-        Check("monitor, NVIDIA and GPU scheduling can be changed here", new[] { "hz", "nvidia", "scheduling" }.All(id => t.Any(x => x.Id == id)));
+        Check("monitor and NVIDIA can be changed here", new[] { "hz", "nvidia", "nvidia-filter" }.All(id => t.Any(x => x.Id == id)));
+        Check("all nine tweaks that need permission are there, and never picked for you", deep.Count == 9 && deep.All(x => !x.Recommended && x.Group == Groups.System));
+        Check("potato mode is there, and never picked for you", potato.Count == 4 && potato.All(x => x.WhyNot() == null && !x.Recommended && !x.IsOn()));
         Check("startup apps are found, with readable names", t.Count(x => x.Group == Groups.Startup) == 4 && t.Any(x => x.Title == "Steam") && t.Any(x => x.Title == "My tool") && !t.Any(x => x.Title.Contains("1361BA")));
         Check("startup apps are never picked for you", t.Where(x => x.Group == Groups.Startup).All(x => !x.Recommended));
         foreach (Tweak x in t.Where(x => x.IsOn())) Console.WriteLine("  on: " + x.Id);
         Check("nothing is on at the start", t.All(x => !x.IsOn()));
         Shot(Path.Combine(dir, "1-fortnite.png"), 1080, 780, w => { });
         Shot(Path.Combine(dir, "2-windows.png"), 1080, 780, w => w.Show("Windows"));
+        Shot(Path.Combine(dir, "2b-potato.png"), 1080, 780, w => w.Show("Potato"));
+        Shot(Path.Combine(dir, "2c-system.png"), 1080, 780, w => w.Show("System"));
+        Shot(Path.Combine(dir, "2d-system-more.png"), 1080, 780, w => { w.Show("System"); ((System.Windows.Controls.ScrollViewer)w.Window.FindName("SystemPage")).ScrollToEnd(); });
         Shot(Path.Combine(dir, "3-startup.png"), 1080, 780, w => w.Show("Startup"));
         Shot(Path.Combine(dir, "4-pc.png"), 1080, 780, w =>
         {
@@ -96,6 +130,7 @@ static class Tests
         Shot(Path.Combine(dir, "11-ask-hz.png"), 1080, 780, w => { w.Show("Windows"); w.ConfirmPicture(t.First(x => x.Id == "hz"), 15); });
         List<Outcome> r = Runner.Apply(t, b);
         foreach (Outcome o in r.Where(o => o.Error != null)) Console.WriteLine("  " + o.Tweak.Id + ": " + o.Error);
+        Check("Windows asks for permission once, not nine times", asked == 1);
         Check("every tweak applies", r.Count == t.Count && r.All(o => o.Error == null) && t.All(x => x.IsOn()));
         Check("other DirectX options are kept", (string)Get(dx, "DirectXUserGlobalSettings") == "SwapEffectUpgradeEnable=1;AutoHDREnable=0;");
         Check("only the Sticky Keys shortcut bit changes", (string)Get(sticky, "Flags") == "507");
@@ -105,26 +140,32 @@ static class Tests
         DisplayMode screen = Native.CurrentMode();
         Check("window became fullscreen at " + screen.Width + "x" + screen.Height, screen.Width > 0 && ini.Get(m, "FullscreenMode") == "0" && ini.Get(m, "ResolutionSizeX") == screen.Width.ToString() && ini.Get(m, "ResolutionSizeY") == screen.Height.ToString());
         Check("Reflex on + Boost, no FPS limit, counter on", ini.Get(m, "LatencyTweak2") == "2" && ini.Get(m, "bEnableDLSSFrameGeneration") == "False" && ini.Get(m, "FrameRateLimit") == "0.000000" && ini.Get(m, "bShowFPS") == "True");
-        Check("Performance mode, 240 Hz, card at full speed, GPU scheduling", ini.Get("D3DRHIPreference", "PreferredFeatureLevel") == "es31" && hz == 240 && nvidia == "1" && scheduling == "2");
+        Check("Performance mode, 240 Hz", ini.Get("D3DRHIPreference", "PreferredFeatureLevel") == "es31" && hz == 240);
+        Console.WriteLine("  " + State());
+        Check("NVIDIA and the whole-PC settings have the right values", State() ==
+            "card-0001-*EEE=0 card-0001-*InterruptModeration=0 card-0001-PowerSavingMode=0 edge-behind=0 edge-boost=0 faststart=0 gpu=2 reserve=10 throttle=1 updates=0 widgets=0 | 0084CD70=1 00CE2691=20 00E73211=1 1057EB71=1");
         Check("low graphics, foliage left alone", ini.Get(m, "bShowGrass") == "False" && ini.Get("ScalabilityGroups", "sg.ShadowQuality") == "0" && ini.Get("ScalabilityGroups", "sg.TextureQuality") == "0" && ini.Get("ScalabilityGroups", "sg.FoliageQuality") == "2");
         byte[] steam = (byte[])Get(approved + "Run", "Steam");
         Check("stopped startup apps look like Task Manager did it", steam.Length == 12 && steam[0] == 3 && Get(approved + "StartupFolder", "My tool.lnk") != null);
         Shot(Path.Combine(dir, "7-after-fortnite.png"), 1080, 780, w => { });
         Shot(Path.Combine(dir, "8-after-windows.png"), 1080, 780, w => w.Show("Windows"));
+        Shot(Path.Combine(dir, "8b-after-system.png"), 1080, 780, w => w.Show("System"));
         string[] x1 = File.ReadAllLines(cfg), x0 = File.ReadAllLines(real);
         int diff = x0.Zip(x1, (p, q) => p == q ? 0 : 1).Sum();
         Check("no lines added or removed; changed lines: " + diff, x0.Length == x1.Length);
 
         Runner.Apply(t, b);                                     // applying twice must keep the first original
         Backup reopened = new Backup();                         // undo after the app was closed and opened again
+        asked = 0;
         r = Runner.Undo(t, reopened);
+        Check("undo asks for permission once too", asked == 1);
         Check("undo reports no errors", r.All(o => o.Error == null));
         Check("Fortnite config is byte for byte the original", File.ReadAllBytes(cfg).SequenceEqual(before));
         Check("registry is back", (string)Get(mouse, "MouseSpeed") == "1" && (string)Get(mouse, "MouseThreshold1") == "6" && Get(mouse, "MouseThreshold2") == null
             && (string)Get(sticky, "Flags") == "511" && (int)Get(bar, "AutoGameModeEnabled") == 0 && (int)Get(dvr, "HistoricalCaptureEnabled") == 1
             && (string)Get(dx, "DirectXUserGlobalSettings") == "SwapEffectUpgradeEnable=0;AutoHDREnable=0;"
             && ((byte[])Get(approved + "Run", "Steam"))[0] == 2 && Get(approved + "Run", "Gone") == null);
-        Check("monitor, NVIDIA and GPU scheduling are back", hz == 60 && nvidia == "none" && scheduling == "none");
+        Check("monitor, NVIDIA and the whole-PC settings are back", hz == 60 && State() == pcBefore);
         Check("backup is empty after undo", t.All(x => !new Backup().Has(x.Id)));
 
         // Version 1.0 switched Reflex on as part of the fullscreen tweak. Undo has to end at the value from before 1.0.
@@ -133,6 +174,14 @@ static class Tests
         Runner.Apply(t.Where(x => x.Id == "fn-reflex"), new Backup());
         Runner.Undo(t, new Backup());
         Check("undo reaches past version 1.0", new Ini(cfg).Get(m, "LatencyTweak2") == "0");
+
+        // Version 1.2 saved these two in its own way.
+        pc["gpu"] = "2"; nvidia[Nvidia.PowerMode] = "1";
+        old = new Backup(); old.Remember("scheduling", "value", "none"); old.Remember("nvidia", "value", "none"); old.Save();
+        Runner.Undo(t, new Backup());
+        Check("undo understands what version 1.2 saved", State() == pcBefore);
+
+        PotatoMode(cfg, t, potato, pcBefore);
 
         Checkup.Gpus = new List<string> { "AMD Radeon RX 7600" };
         Check("no Reflex tweak without an NVIDIA card", t.First(x => x.Id == "fn-reflex").WhyNot() != null);
@@ -154,7 +203,8 @@ static class Tests
         Check("UTF-16 files and same key in two sections", File.ReadAllText(utf16) == "[A]\r\nk=1\r\n[B]\r\nk=3\r\n");
 
         MissingLines(cfg, t.First(x => x.Id == "fn-perf"), before);
-        SaferThings(t, () => hz, v => hz = v, () => scheduling);
+        SaferThings(t, () => hz, v => hz = v);
+        PermissionList();
 
         File.Move(cfg, cfg + ".gone");
         Check("PC without Fortnite: tweaks say why, no crash", t.Where(x => x.Id.StartsWith("fn-")).All(x => x.WhyNot() != null) && Checkup.Run().Count > 0);
@@ -166,9 +216,18 @@ static class Tests
         Check("RAM: DDR4 3200 kit at 2133 is flagged", !Checkup.JudgeRam(2133, 26, "CMK16GX4M2B3200C16", 2).Good);
         Check("RAM: soldered laptop memory is skipped", Checkup.JudgeRam(6400, 35, "X", 4) == null);
 
+        foreach (string cpu in new[] { "AMD Ryzen 9 7950X3D 16-Core Processor", "AMD Ryzen 9 9900X3D 12-Core Processor", "AMD Ryzen 9 7945HX3D with Radeon Graphics" })
+        {
+            Checkup.Cpu = cpu;
+            Check("no High performance plan or awake cores on " + cpu, all.Where(x => x.Id == "power" || x.Id == "cores").All(x => x.WhyNot() == Checkup.SplitCpuNote));
+        }
+        Checkup.Cpu = "AMD Ryzen 7 9800X3D 8-Core Processor";
+        Check("a 9800X3D has no slow half, so those stay", !Checkup.SplitCpu);
+        Checkup.Cpu = null;
+
         Check("driver from last year is flagged, last month's isn't", !Checkup.JudgeDriver(new DateTime(2025, 3, 1), new DateTime(2026, 1, 1)).Good && Checkup.JudgeDriver(new DateTime(2025, 12, 1), new DateTime(2026, 1, 1)).Good);
         List<string> ids = Guides.All().Select(g => g.Id).ToList();
-        Check("every Show me how button has its guide", new[] { "ram", "internet", "driver" }.All(ids.Contains));
+        Check("every Show me how button has its guide", new[] { "ram", "internet", "driver", "stutter" }.All(ids.Contains));
         Check("RAM: after the BIOS it says if it worked", Checkup.AfterBios(Checkup.JudgeRam(5200, 34, "UD5-5200", 4), 3600, 5200).Text.StartsWith("It worked. Runs at 5200 instead of 3600")
             && Checkup.AfterBios(Checkup.JudgeRam(3600, 34, "UD5-5200", 4), 3600, 3600).Text.StartsWith("Still at 3600"));
         Check("RAM: the BIOS button only shows when the RAM is slow", Checkup.JudgeRam(3600, 34, "UD5-5200", 4).FixId == "bios" && Checkup.JudgeRam(6000, 34, "F5-6000J3038F16G", 2).FixId == null);
@@ -177,6 +236,37 @@ static class Tests
         Registry.CurrentUser.DeleteSubKeyTree(Root.TrimEnd('\\'), false);
         Console.WriteLine(bad == 0 ? "ALL PASSED" : bad + " FAILED");
         return bad;
+    }
+
+    static void PotatoMode(string cfg, List<Tweak> t, List<Tweak> potato, string pcBefore)
+    {
+        byte[] start = File.ReadAllBytes(cfg);
+        string[] was = File.ReadAllLines(cfg);
+        Tweak low = t.First(x => x.Id == "fn-low");
+        Runner.Apply(new[] { low }, new Backup());
+        byte[] afterLow = File.ReadAllBytes(cfg);
+        List<Outcome> r = Runner.Apply(potato, new Backup());
+        Ini ini = new Ini(cfg);
+        Check("potato builds: Performance mode with Meshes on Low", r.All(o => o.Error == null) && potato.All(x => x.IsOn()) && ini.Get("PerformanceMode", "MeshQuality") == "0" && ini.Get("D3DRHIPreference", "PreferredFeatureLevel") == "es31");
+        Check("potato graphics: every quality level is 0, pixels at 75%", File.ReadAllLines(cfg).Where(l => l.StartsWith("sg.")).All(l => l.StartsWith("sg.ResolutionQuality") ? l == "sg.ResolutionQuality=75" : l.EndsWith("=0")));
+        Check("only the two lines for the builds were added", File.ReadAllLines(cfg).Length == was.Length + 2 && File.ReadAllLines(cfg)[0] == was[0]);
+        Check("melted textures only touch NVIDIA's three settings", State() == pcBefore + "00638E8F=0 00738E8F=24 10D48A85=8");
+        Shot(Path.Combine(Path.GetDirectoryName(cfg), "2e-after-potato.png"), 1080, 780, w => w.Show("Potato"));
+        Runner.Undo(potato, new Backup());
+        Check("undoing potato mode leaves the other tweaks on", File.ReadAllBytes(cfg).SequenceEqual(afterLow) && low.IsOn() && State() == pcBefore);
+        Runner.Undo(new[] { low }, new Backup());
+        Check("and then the file is the original again", File.ReadAllBytes(cfg).SequenceEqual(start));
+    }
+
+    // The administrator part must not write anything that isn't on its list.
+    static void PermissionList()
+    {
+        string[] good = { "gpu=2", "gpu=none", "updates=0", "updates=100", "reserve=10", "throttle=1", "faststart=0", "widgets=0", "edge-boost=0", "edge-behind=none", "card-0001-*EEE=0", "card-0012-EnableGreenEthernet=1" };
+        string[] junk = { "", "=", "gpu", "gpu=", "gpu=9", "gpu=2 ", "gpu=2\n", "gpu=-1", "GPU=2", "updates=0x0", "updates=1000", "defender=0", "card-0001-*EEE=none", "card-1-*EEE=0",
+                          "card-0001-NetworkAddress=0", "card-0001\\..\\0002-*EEE=0", "card-0001-*EEE\n=0", @"SOFTWARE\Microsoft=1" };
+        foreach (string g in good.Where(g => !SystemSettings.Known(g))) Check("allowed: " + g, false);
+        foreach (string j in junk.Where(SystemSettings.Known)) Check("refused: " + j, false);
+        Check("the admin part knows its " + good.Length + " good examples and refuses " + junk.Length + " bad ones", good.All(SystemSettings.Known) && !junk.Any(SystemSettings.Known));
     }
 
     // Fortnite doesn't always write the rendering mode. Adding it and taking it out again must leave no trace.
@@ -221,9 +311,9 @@ static class Tests
         using (StreamReader s = new StreamReader(new MemoryStream(file))) return s.ReadLine().TrimEnd();
     }
 
-    static void SaferThings(List<Tweak> t, Func<int> hz, Action<int> setHz, Func<string> scheduling)
+    static void SaferThings(List<Tweak> t, Func<int> hz, Action<int> setHz)
     {
-        Tweak monitor = t.First(x => x.Id == "hz"), gpu = t.First(x => x.Id == "scheduling");
+        Tweak monitor = t.First(x => x.Id == "hz"), gpu = t.First(x => x.Id == "scheduling"), updates = t.First(x => x.Id == "updates"), mouse = t.First(x => x.Id == "mouse");
 
         Ui ui = new Ui();
         Runner.Apply(new[] { monitor }, new Backup());
@@ -240,21 +330,29 @@ static class Tests
         Check("Keep it: the new Hz stay", hz() == 240 && new Backup().Has("hz"));
         Runner.Undo(new[] { monitor }, new Backup());
 
-        Action<string> normal = Machine.WriteScheduling;
-        Machine.WriteScheduling = v => { throw new InvalidOperationException("no permission"); };
-        List<Outcome> r = Runner.Apply(new[] { gpu }, new Backup());
-        Check("no permission: says so, changes nothing, nothing to undo", r[0].Error == "no permission" && !new Backup().Has("scheduling"));
-        Machine.WriteScheduling = normal;
-        Runner.Apply(new[] { gpu }, new Backup());
-        Machine.WriteScheduling = v => { throw new InvalidOperationException("no permission"); };
-        r = Runner.Undo(new[] { gpu }, new Backup());
-        Check("no permission for undo: it can be undone later", r[0].Error == "no permission" && new Backup().Has("scheduling"));
-        Machine.WriteScheduling = normal;
-        Runner.Undo(new[] { gpu }, new Backup());
-        Check("and then it is", scheduling() == "none");
+        string state = State();
+        Tweak[] three = { gpu, updates, mouse };
+        Machine.WriteSystem = v => { throw new InvalidOperationException("no permission"); };
+        List<Outcome> r = Runner.Apply(three, new Backup());
+        Check("no permission: says so, changes nothing, nothing to undo", r.Count(o => o.Error == "no permission") == 2 && State() == state && !new Backup().Has("scheduling") && !new Backup().Has("updates"));
+        Check("the tweaks that don't need it still work", mouse.IsOn() && new Backup().Has("mouse"));
+        Machine.WriteSystem = WritePc;
+        Runner.Apply(three, new Backup());
+        Machine.WriteSystem = v => { throw new InvalidOperationException("no permission"); };
+        r = Runner.Undo(three, new Backup());
+        Check("no permission for undo: it can be undone later", r.Count(o => o.Error == "no permission") == 2 && new Backup().Has("scheduling") && new Backup().Has("updates") && !mouse.IsOn());
+        Machine.WriteSystem = WritePc;
+        Runner.Undo(three, new Backup());
+        Check("and then it is", State() == state && !new Backup().Has("scheduling"));
+
+        // Windows says yes but keeps the old value, like a PC managed by a school does.
+        Machine.WriteSystem = v => { };
+        r = Runner.Apply(new[] { updates }, new Backup());
+        Check("a change that doesn't stick isn't called done", r[0].Error != null && !new Backup().Has("updates"));
+        Machine.WriteSystem = WritePc;
 
         // Never call Do with only --admin-bios here: that restarts this machine.
-        Check("the admin part refuses anything it doesn't know", new[] { new[] { "--admin-gpu" }, new[] { "--admin-gpu", "9" }, new[] { "--admin-gpu", "2", "x" }, new[] { "--admin-bios", "x" }, new[] { "--admin-else" } }.All(x => Admin.Do(x) == 2));
+        Check("the admin part refuses anything it doesn't know", new[] { new[] { "--admin-set" }, new[] { "--admin-set", "gpu=9" }, new[] { "--admin-set", "gpu=2", "x" }, new[] { "--admin-bios", "x" }, new[] { "--admin-else" } }.All(x => Admin.Do(x) == 2));
 
         const string once = @"Software\Microsoft\Windows\CurrentVersion\RunOnce";
         bool failed = false;

@@ -34,6 +34,7 @@ $watch = @(     # path, name, value before (null = not there)
     @("$cv\Themes\Personalize", 'EnableTransparency', 1),
     @('HKCU:\Control Panel\Desktop\WindowMetrics', 'MinAnimate', '1'), @("$cv\Explorer\Advanced", 'TaskbarAnimations', 1),
     @("$cv\ContentDeliveryManager", 'SilentInstalledAppsEnabled', 1), @("$cv\ContentDeliveryManager", 'SoftLandingEnabled', $null),
+    @('HKCU:\Software\Microsoft\Multimedia\Audio', 'UserDuckingPreference', $null),
     @("$cv\PushNotifications", 'ToastEnabled', $null), @("$cv\Explorer\StartupApproved\Run", 'TestApp', $null)
 )
 foreach ($w in $watch) {
@@ -45,8 +46,22 @@ if (-not (Test-Path "$cv\Run")) { New-Item "$cv\Run" -Force | Out-Null }
 Set-ItemProperty "$cv\Run" TestApp "$env:WINDIR\System32\notepad.exe"
 $balanced = '381b4222-f694-41f0-9685-ff5bb260df2e'; $high = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
 $usb = '2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+$pcie = '501a4d13-42af-4429-9fd1-a8218c268e20', 'ee12f906-d277-404b-b6da-e5fa1a576df5'
 powercfg /setactive $balanced
-foreach ($plan in $balanced, $high) { powercfg /setacvalueindex $plan $usb[0] $usb[1] 1 }
+foreach ($plan in $balanced, $high) { powercfg /setacvalueindex $plan $usb[0] $usb[1] 1; powercfg /setacvalueindex $plan $pcie[0] $pcie[1] 1 }
+
+# Settings for the whole PC. These stay as GitHub's machine has them until the app changes them.
+$deep = [ordered]@{
+    'gpu' = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers', 'HwSchMode', 2
+    'updates' = 'SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization', 'DODownloadMode', 0
+    'reserve' = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile', 'SystemResponsiveness', 10
+    'throttle' = 'SYSTEM\CurrentControlSet\Control\Power\PowerThrottling', 'PowerThrottlingOff', 1
+    'faststart' = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power', 'HiberbootEnabled', 0
+    'widgets' = 'SOFTWARE\Policies\Microsoft\Dsh', 'AllowNewsAndInterests', 0
+    'edge-boost' = 'SOFTWARE\Policies\Microsoft\Edge', 'StartupBoostEnabled', 0
+    'edge-behind' = 'SOFTWARE\Policies\Microsoft\Edge', 'BackgroundModeEnabled', 0
+}
+function Read-Deep($id) { (Get-ItemProperty "HKLM:\$($deep[$id][0])" -ErrorAction SilentlyContinue).($deep[$id][1]) }
 
 function Get-State {
     $lines = foreach ($w in $watch) {
@@ -55,6 +70,8 @@ function Get-State {
     }
     $lines += "plan = $([regex]::Match((powercfg /getactivescheme), '[0-9a-f-]{36}').Value)"
     foreach ($plan in $balanced, $high) { $lines += "usb = $([regex]::Match(((powercfg /qh $plan $usb[0] $usb[1]) -join ' '), 'AC Power Setting Index: (0x[0-9a-f]+)').Groups[1].Value)" }
+    foreach ($plan in $balanced, $high) { $lines += "pcie = $([regex]::Match(((powercfg /qh $plan $pcie[0] $pcie[1]) -join ' '), 'AC Power Setting Index: (0x[0-9a-f]+)').Groups[1].Value)" }
+    foreach ($id in $deep.Keys) { $v = Read-Deep $id; $lines += "$id = $(if ($null -eq $v) { '(none)' } else { $v }), key $(Test-Path "HKLM:\$($deep[$id][0])")" }
     $lines += "fortnite = $((Get-FileHash $cfg).Hash)"
     $lines -join "`n"
 }
@@ -73,30 +90,42 @@ $on
 Check 'games: Game Mode, recording, windowed games' (Has $on 'GameBar\AutoGameModeEnabled = 1', 'GameDVR\HistoricalCaptureEnabled = 0', 'UserGpuPreferences\DirectXUserGlobalSettings = SwapEffectUpgradeEnable=1;AutoHDREnable=0;')
 Check 'mouse and keyboard' (Has $on 'Mouse\MouseSpeed = 0', 'Mouse\MouseThreshold1 = 0', 'Mouse\MouseThreshold2 = 0', 'StickyKeys\Flags = 506', 'Keyboard Response\Flags = 122', 'ToggleKeys\Flags = 58')
 Check 'Windows looks and ads' (Has $on 'Personalize\EnableTransparency = 0', 'WindowMetrics\MinAnimate = 0', 'Advanced\TaskbarAnimations = 0', 'ContentDeliveryManager\SilentInstalledAppsEnabled = 0', 'ContentDeliveryManager\SoftLandingEnabled = 0')
-Check 'power plan, and USB only in the plan that is used' (Has $on "plan = $high", 'usb = 0x00000001', 'usb = 0x00000000')
+Check 'power plan, and USB and PCIe only in the plan that is used' (Has $on "plan = $high", 'usb = 0x00000001', 'usb = 0x00000000', 'pcie = 0x00000001', 'pcie = 0x00000000')
+Check 'calls leave the game volume alone' (Has $on 'Audio\UserDuckingPreference = 3')
+Check 'nothing that needs permission changed' ((($on -split "`n") -match ', key ' -join '|') -eq (($before -split "`n") -match ', key ' -join '|'))
 Check 'optional things stay off' (Has $on 'PushNotifications\ToastEnabled = (none)', 'Run\TestApp = (none)')
 Check 'fortnite: fullscreen, no vsync, no limit, low shadows, Performance mode' (@(Select-String $cfg -Pattern '^(FullscreenMode=0|bUseVSync=False|FrameRateLimit=0.000000|sg.ShadowQuality=0|PreferredFeatureLevel=es31)\s*$').Count -eq 5)
 Check '--undo reports success' ((Start-App '--undo') -eq 0)
 Check 'everything is exactly as before' ((Get-State) -eq $before)
 
 # The part that needs permission. GitHub's machines say yes to that by themselves.
-$gpuKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers'
-function Get-Scheduling { (Get-ItemProperty $gpuKey).HwSchMode }
 function Start-Admin($arguments) { (Start-Process $exe $arguments -Verb RunAs -PassThru -Wait).ExitCode }
-$old = Get-Scheduling
-"GPU scheduling before: $(if ($null -eq $old) { 'none' } else { $old })"
-Check 'GPU scheduling can be switched with permission' ((Start-Admin '--admin-gpu 2') -eq 0 -and (Get-Scheduling) -eq 2)
-Check 'the admin part refuses a value it does not know' ((Start-Admin '--admin-gpu 9') -eq 2 -and (Get-Scheduling) -eq 2)
-Check 'and it can be taken out again' ((Start-Admin '--admin-gpu none') -eq 0 -and $null -eq (Get-Scheduling))
-if ($null -ne $old) { [void](Start-Admin "--admin-gpu $old") }
+$back = ($deep.Keys | ForEach-Object { $v = Read-Deep $_; "$_=$(if ($null -eq $v) { 'none' } else { $v })" }) -join ' '
+"To put back: $back"
+Check 'one wrong setting and nothing is written' ((Start-Admin '--admin-set reserve=10 gpu=9') -eq 2 -and (Get-State) -eq $before)
+Check 'every setting for the whole PC goes through in one go' ((Start-Admin "--admin-set $(($deep.Keys | ForEach-Object { "$_=$($deep[$_][2])" }) -join ' ')") -eq 0)
+foreach ($id in $deep.Keys) { Check "  $id" ((Read-Deep $id) -eq $deep[$id][2]) }
+Check 'and all of it goes back, also the keys that were not there' ((Start-Admin "--admin-set $back") -eq 0 -and (Get-State) -eq $before)
+if ((Get-State) -ne $before) { Compare-Object ($before -split "`n") ((Get-State) -split "`n") | Format-Table -AutoSize | Out-String }
 
-'== 3. Someone who already uses version 1.0'
-Invoke-WebRequest https://github.com/WyNRGY/WyTWEAKS/releases/download/v1.0.0/WyTWEAKS.zip -OutFile "$out\v1.zip" -UseBasicParsing
-Expand-Archive "$out\v1.zip" "$out\v1" -Force
-Check '1.0 applies its tweaks' ((Start-App '--apply' "$out\v1\WyTWEAKS\WyTWEAKS.exe") -eq 0 -and (Get-State) -ne $before)
-Check 'the new version adds its own on top' ((Start-App '--apply') -eq 0)
-Check 'undo in the new version also undoes 1.0' ((Start-App '--undo') -eq 0 -and (Get-State) -eq $before)
-Remove-Item "$out\v1", "$out\v1.zip" -Recurse
+$cards = Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | Where-Object PSChildName -Match '^\d{4}$'
+$card = $cards | Where-Object { $_.GetValue('*InterruptModeration') -is [string] } | Select-Object -First 1
+if ($card) {
+    $id = "card-$($card.PSChildName)-*InterruptModeration"; $old = $card.GetValue('*InterruptModeration')
+    Check "a network card setting changes and goes back (was $old)" ((Start-Admin "--admin-set $id=0") -eq 0 -and (Get-ItemProperty $card.PSPath).'*InterruptModeration' -eq '0' -and
+        (Start-Admin "--admin-set $id=$old") -eq 0 -and (Get-ItemProperty $card.PSPath).'*InterruptModeration' -eq $old)
+    Check 'a setting this card does not have is not made up' ((Start-Admin "--admin-set card-$($card.PSChildName)-AdvancedEEE=0") -eq 0 -and ($null -ne $card.GetValue('AdvancedEEE') -or $null -eq (Get-ItemProperty $card.PSPath).AdvancedEEE))
+} else { 'No network card here has these settings.' }
+
+'== 3. Someone who already uses an older version'
+foreach ($v in '1.0.0', '1.2.0') {
+    Invoke-WebRequest "https://github.com/WyNRGY/WyTWEAKS/releases/download/v$v/WyTWEAKS.zip" -OutFile "$out\old.zip" -UseBasicParsing
+    Expand-Archive "$out\old.zip" "$out\old" -Force
+    Check "$v applies its tweaks" ((Start-App '--apply' "$out\old\WyTWEAKS\WyTWEAKS.exe") -eq 0 -and (Get-State) -ne $before)
+    Check 'the new version adds its own on top' ((Start-App '--apply') -eq 0)
+    Check "undo in the new version also undoes $v" ((Start-App '--undo') -eq 0 -and (Get-State) -eq $before)
+    Remove-Item "$out\old", "$out\old.zip" -Recurse
+}
 
 '== 4. The window, clicked like a person would'
 $p = Start-Process $exe -PassThru
@@ -124,6 +153,21 @@ Save-Screen "$out\window-startup.png"
 Push-AndWait 'UndoButton' 'Undid'
 Check 'Undo everything puts it all back' ((Get-State) -eq $before)
 Check 'and unticks the startup app' ((Find-Control 'TestApp').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'Off')
+Open-Page 'PotatoTab'
+Switch-Box 'Potato builds'; Switch-Box 'Potato graphics'
+Push-AndWait 'ApplyButton' 'Applied'
+Check 'potato mode is one click away' (@(Select-String $cfg -Pattern '^(MeshQuality=0|PreferredFeatureLevel=es31|sg.TextureQuality=0|sg.ViewDistanceQuality=0|sg.LandscapeQuality=0)\s*$').Count -eq 5)
+Save-Screen "$out\window-potato.png"
+Push-AndWait 'UndoButton' 'Undid'
+Check 'and one click back' ((Get-State) -eq $before)
+Open-Page 'SystemTab'
+Switch-Box 'No sharing updates with other PCs'; Switch-Box 'Real shutdown'; Switch-Box 'Edge only runs when you open it'
+Push-AndWait 'ApplyButton' 'Applied'
+Check 'the settings that need permission work from the window' ((Read-Deep 'updates') -eq 0 -and (Read-Deep 'faststart') -eq 0 -and (Read-Deep 'edge-boost') -eq 0 -and (Read-Deep 'edge-behind') -eq 0)
+Save-Screen "$out\window-system.png"
+Push-AndWait 'UndoButton' 'Undid'
+Check 'and Undo everything puts those back too' ((Get-State) -eq $before)
+if ((Get-State) -ne $before) { Compare-Object ($before -split "`n") ((Get-State) -split "`n") | Format-Table -AutoSize | Out-String }
 Open-Page 'PcTab'
 Check 'the check-up offers to turn Performance mode on' ($null -ne (Wait-Until 20 { Find-Control 'Turn it on' }))
 Push-AndWait 'Turn it on' 'Applied 1 tweak.'

@@ -195,7 +195,9 @@
         </StackPanel>
         <StackPanel>
           <RadioButton x:Name="FortniteTab" Style="{StaticResource Tab}" Content="Fortnite"/>
+          <RadioButton x:Name="PotatoTab" Style="{StaticResource Tab}" Content="Potato mode"/>
           <RadioButton x:Name="WindowsTab" Style="{StaticResource Tab}" Content="Windows"/>
+          <RadioButton x:Name="SystemTab" Style="{StaticResource Tab}" Content="Power and network"/>
           <RadioButton x:Name="StartupTab" Style="{StaticResource Tab}" Content="Startup apps"/>
           <RadioButton x:Name="PcTab" Style="{StaticResource Tab}" Content="Your PC"/>
           <RadioButton x:Name="GuidesTab" Style="{StaticResource Tab}" Content="Guides"/>
@@ -220,7 +222,9 @@
 
       <Grid Grid.Row="2" Margin="32,0,16,0">
         <ScrollViewer x:Name="FortnitePage"><StackPanel x:Name="FortniteList" Margin="0,0,0,24"/></ScrollViewer>
+        <ScrollViewer x:Name="PotatoPage"><StackPanel x:Name="PotatoList" Margin="0,0,0,24"/></ScrollViewer>
         <ScrollViewer x:Name="WindowsPage"><StackPanel x:Name="WindowsList" Margin="0,0,0,24"/></ScrollViewer>
+        <ScrollViewer x:Name="SystemPage"><StackPanel x:Name="SystemList" Margin="0,0,0,24"/></ScrollViewer>
         <ScrollViewer x:Name="StartupPage"><StackPanel x:Name="StartupList" Margin="0,0,0,24"/></ScrollViewer>
         <ScrollViewer x:Name="PcPage"><StackPanel x:Name="CheckList" Margin="0,0,0,24">
           <TextBlock Text="Checking your PC" Foreground="{StaticResource Muted}"/>

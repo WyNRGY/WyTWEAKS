@@ -61,17 +61,34 @@ namespace WyTweaks
             set { gpus = value; }
         }
 
+        static string cpu;
+        /// <summary>Name of the processor. Set by the tests, read from Windows otherwise.</summary>
+        public static string Cpu
+        {
+            get
+            {
+                if (cpu != null) return cpu;
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
+                    cpu = k == null ? "" : k.GetValue("ProcessorNameString") as string ?? "";
+                return cpu;
+            }
+            set { cpu = value; }
+        }
+
+        /// <summary>
+        /// Ryzen 9 X3D chips have a fast half for games. Windows has to be able to park the
+        /// other half, and the High performance plan stops that.
+        /// </summary>
+        public static bool SplitCpu { get { return Regex.IsMatch(Cpu, "(7900|7950|9900|9950)X3D|HX3D", RegexOptions.IgnoreCase); } }
+        public const string SplitCpuNote = "Makes this processor slower in games";
+
         public static bool HasNvidia() { return Gpus.Any(n => n.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0); }
 
         /// <summary>One line about the PC, like "Ryzen 7 7700X, GeForce RTX 4070, 32 GB RAM".</summary>
         public static string Specs()
         {
             List<string> parts = new List<string>();
-            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
-            {
-                string cpu = k == null ? null : k.GetValue("ProcessorNameString") as string;
-                if (cpu != null) parts.Add(Regex.Replace(cpu, @"\((R|TM)\)|^AMD |^Intel |\d+(st|nd|rd|th) Gen |Core\(TM\) | \d+-Core Processor.*| CPU @.*| with Radeon.*| Processor$", "", RegexOptions.IgnoreCase).Trim());
-            }
+            if (Cpu != "") parts.Add(Regex.Replace(Cpu, @"\((R|TM)\)|^AMD |^Intel |\d+(st|nd|rd|th) Gen |Core\(TM\) | \d+-Core Processor.*| CPU @.*| with Radeon.*| Processor$", "", RegexOptions.IgnoreCase).Trim());
             parts.AddRange(Gpus.Select(n => Regex.Replace(n, @"^NVIDIA |^AMD |\((R|TM)\)", "").Trim()));
             try
             {
