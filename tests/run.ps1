@@ -97,18 +97,20 @@ $screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $r = $win.Current.B
 "screen $($screen.Width)x$($screen.Height), window $([int]$r.Width)x$([int]$r.Height)"
 $a = (Find-Control 'ApplyButton').Current.BoundingRectangle
 Check 'the Apply button is on the screen' ($a.Bottom -le $screen.Bottom -and $a.Right -le $screen.Right)
-Push-Button 'ApplyButton'
-Check 'Apply gives the same result as --apply' ((Get-State) -eq $on)
+Push-AndWait 'ApplyButton' 'Applied'
+$now = Get-State
+Check 'Apply gives the same result as --apply' ($now -eq $on)
+if ($now -ne $on) { Compare-Object ($on -split "`n") ($now -split "`n") | Format-Table -AutoSize | Out-String }
 Save-Screen "$out\window-applied.png"
 Open-Page 'WindowsTab'
-Push-Button 'Undo Mouse acceleration off'
+Push-AndWait 'Undo Mouse acceleration off' 'Undid 1 tweak.'
 Check 'a single Undo only touches its own tweak' (Has (Get-State) 'Mouse\MouseSpeed = 1', 'Mouse\MouseThreshold2 = 10', 'StickyKeys\Flags = 506')
 Open-Page 'StartupTab'
 Switch-Box 'TestApp'
-Push-Button 'ApplyButton'
+Push-AndWait 'ApplyButton' 'Applied'
 Check 'a startup app can be stopped' (Has (Get-State) 'Run\TestApp = byte 3')
 Save-Screen "$out\window-startup.png"
-Push-Button 'UndoButton'
+Push-AndWait 'UndoButton' 'Undid'
 Check 'Undo everything puts it all back' ((Get-State) -eq $before)
 Check 'and unticks the startup app' ((Find-Control 'TestApp').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'Off')
 Open-Page 'PcTab'

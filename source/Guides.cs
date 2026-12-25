@@ -109,7 +109,7 @@ namespace WyTweaks
                 Why = "Things other tweak apps change, and why this one doesn't",
                 Steps = new[]
                 {
-                    "Windows security, like Defender, memory integrity and CPU fixes. They protect your account, and Fortnite can require some of them",
+                    "Windows security, like Defender, memory integrity and CPU fixes. They keep your account safe, and that's worth more than a few FPS",
                     "Network registry tweaks, like Nagle and throttling. No good proof they lower ping in Fortnite",
                     "Timer and boot tweaks, like HPET. They can make stutter worse",
                     "Deleting Windows parts or services. Hard to undo, and it can break updates",

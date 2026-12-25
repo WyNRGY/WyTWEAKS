@@ -28,6 +28,7 @@ namespace WyTweaks
         readonly Button apply, undo, update, desktop;
         readonly TextBlock status, version;
         string specs = "";
+        bool busy;
 
         // name in the XAML, title, line below it, has the Apply bar
         static readonly string[][] Pages =
@@ -64,17 +65,11 @@ namespace WyTweaks
             }
             apply.Click += delegate
             {
-                List<Outcome> r = Runner.Apply(Picked(null), backup);
-                Refresh();
-                Say(r, "Applied");
+                List<Tweak> picked = Picked(null).ToList();
+                Change("Applying", "Applied", () => Runner.Apply(picked, backup), () => { });
             };
-            undo.Click += delegate
-            {
-                List<Outcome> r = Runner.Undo(tweaks, backup);
-                choice.Clear();     // back to a fresh start, so nothing optional stays ticked
-                Refresh();
-                Say(r, "Undid");
-            };
+            // Clearing the choices is a fresh start: nothing optional stays ticked.
+            undo.Click += delegate { Change("Undoing", "Undid", () => Runner.Undo(tweaks, backup), () => choice.Clear()); };
             desktop.Click += delegate
             {
                 try { DesktopIcon.Add(exe); }
@@ -94,9 +89,10 @@ namespace WyTweaks
             version.Text = "Version " + Updater.Mine;
             status.Text = justUpdated ? "Updated to version " + Updater.Mine + "." : "Nothing changes until you press Apply, and you can undo all of it.";
 
-            InBackground(() => Checkup.Run(), (f, error) => { if (error == null) ShowFindings(f); });
             InBackground(() => Checkup.Specs(), (s, error) => { if (error == null) { specs = s; if (Current == "Pc") Open("Pc"); } });
-            if (Places.LiveSystem) LookForUpdate();
+            if (!Places.LiveSystem) return;
+            InBackground(() => Checkup.Run(), (f, error) => { if (error == null) ShowFindings(f); });
+            LookForUpdate();
         }
 
         static object Load(string name)
@@ -158,6 +154,7 @@ namespace WyTweaks
                 text.Text = "WyTWEAKS " + r.Version + " is out. Your tweaks and undo stay as they are";
                 update.Click += delegate
                 {
+                    if (busy) return;
                     update.IsEnabled = false;
                     update.Content = "Downloading";
                     InBackground(() => { Updater.Install(r, Info.Releases, exe); return true; }, (ok, failed) =>
@@ -183,6 +180,25 @@ namespace WyTweaks
         }
 
         // -------------------------------------------------------------- tweaks
+
+        /// <summary>Applies or undoes without freezing the window. Windows can take a few seconds.</summary>
+        void Change(string doing, string done, Func<List<Outcome>> work, Action then)
+        {
+            if (busy) return;
+            busy = true;
+            apply.IsEnabled = undo.IsEnabled = false;
+            status.Text = doing;
+            status.Foreground = Window.Foreground;
+            InBackground(work, (r, error) =>
+            {
+                busy = false;
+                then();
+                Refresh();
+                if (error == null) { Say(r, done); return; }
+                status.Text = error.Message;
+                status.Foreground = Brush("Accent");
+            });
+        }
 
         void Say(List<Outcome> r, string verb)
         {
@@ -260,7 +276,7 @@ namespace WyTweaks
         void UpdateApply()
         {
             int n = Picked(null).Count();
-            apply.IsEnabled = n > 0;
+            apply.IsEnabled = n > 0 && !busy;
             apply.Content = n == 0 ? "Apply" : "Apply " + Count(n, "tweak");
             foreach (string group in new[] { Groups.Fortnite, Groups.Windows, Groups.Startup })
             {
@@ -304,13 +320,7 @@ namespace WyTweaks
             {
                 Button u = new Button { Style = (Style)Window.FindResource("Link"), Content = "Undo", HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 0) };
                 AutomationProperties.SetName(u, "Undo " + t.Title);
-                u.Click += delegate
-                {
-                    List<Outcome> r = Runner.Undo(new[] { t }, backup);
-                    choice[t.Id] = false;
-                    Refresh();
-                    Say(r, "Undid");
-                };
+                u.Click += delegate { Change("Undoing", "Undid", () => Runner.Undo(new[] { t }, backup), () => choice[t.Id] = false); };
                 side.Children.Add(u);
             }
 
@@ -389,7 +399,8 @@ namespace WyTweaks
             Grid mark = new Grid { Width = 28, Height = 24, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2, 0, 14, 0) };
             mark.Children.Add(new Border
             {
-                Background = Brush("Raised"), CornerRadius = new CornerRadius(4), Height = number == null ? 6 : 24, Width = number == null ? 12 : 28,
+                Background = Brush(number == null ? "Muted" : "Raised"), CornerRadius = new CornerRadius(number == null ? 2 : 4),
+                Height = number == null ? 8 : 24, Width = number == null ? 8 : 28,
                 RenderTransform = (Transform)Window.FindResource("Slant"), RenderTransformOrigin = new Point(0.5, 0.5)
             });
             if (number != null)

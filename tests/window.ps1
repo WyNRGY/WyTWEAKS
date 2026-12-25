@@ -19,6 +19,15 @@ function Find-Control($id) {
     $script:win.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.OrCondition($c)))
 }
 function Push-Button($id) { (Find-Control $id).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1 }
+# Presses a button that changes settings and waits until the window says it's done.
+function Push-AndWait($id, $done) {
+    (Find-Control $id).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Start-Sleep -Milliseconds 100
+    $said = Wait-Until 30 { $t = (Find-Control 'Status').Current.Name; if ($t -like "$done*") { $t } }
+    "      $id took $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s and says: $said"
+    if (-not $said) { "      but the window says: $((Find-Control 'Status').Current.Name)" }
+}
 function Open-Page($id) { (Find-Control $id).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 500 }
 function Switch-Box($id) { (Find-Control $id).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle(); Start-Sleep -Milliseconds 300 }
 function Save-Screen($file) {
