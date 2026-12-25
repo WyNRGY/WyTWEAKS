@@ -110,6 +110,7 @@ Check 'a startup app can be stopped' (Has (Get-State) 'Run\TestApp = byte 3')
 Save-Screen "$out\window-startup.png"
 Push-Button 'UndoButton'
 Check 'Undo everything puts it all back' ((Get-State) -eq $before)
+Check 'and unticks the startup app' ((Find-Control 'TestApp').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'Off')
 Open-Page 'PcTab'
 Save-Screen "$out\window-pc.png"
 Open-Page 'GuidesTab'

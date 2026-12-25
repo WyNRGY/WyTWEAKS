@@ -68,7 +68,13 @@ namespace WyTweaks
                 Refresh();
                 Say(r, "Applied");
             };
-            undo.Click += delegate { List<Outcome> r = Runner.Undo(tweaks, backup); Refresh(); Say(r, "Undid"); };
+            undo.Click += delegate
+            {
+                List<Outcome> r = Runner.Undo(tweaks, backup);
+                choice.Clear();     // back to a fresh start, so nothing optional stays ticked
+                Refresh();
+                Say(r, "Undid");
+            };
             desktop.Click += delegate
             {
                 try { DesktopIcon.Add(exe); }

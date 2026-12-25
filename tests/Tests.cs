@@ -69,9 +69,20 @@ static class Tests
         Shot(Path.Combine(dir, "1-fortnite.png"), 1080, 780, w => { });
         Shot(Path.Combine(dir, "2-windows.png"), 1080, 780, w => w.Show("Windows"));
         Shot(Path.Combine(dir, "3-startup.png"), 1080, 780, w => w.Show("Startup"));
-        Shot(Path.Combine(dir, "4-pc.png"), 1080, 780, w => w.Show("Pc"));
+        Shot(Path.Combine(dir, "4-pc.png"), 1080, 780, w =>
+        {
+            w.ShowFindings(new List<Finding>
+            {
+                Checkup.JudgeRam(3600, 34, "UD5-5200", 4),
+                new Finding { Title = "Internet", Text = "On Wi-Fi, 72 Mbps link. A cable gives the steadiest ping. No cable? Join your router's 5 GHz network.", Guide = "internet" },
+                Checkup.JudgeDriver(new DateTime(2025, 3, 1), new DateTime(2026, 1, 1)),
+                new Finding { Title = "Background apps", Text = "Close what you don't need: chrome (2.1 GB).", Guide = "startup" },
+                new Finding { Title = "Monitor", Good = true, Text = "Set to 240 Hz, its highest." }
+            });
+            w.Show("Pc");
+        });
         Shot(Path.Combine(dir, "5-guide.png"), 1080, 780, w => w.OpenGuide("ram"));
-        Shot(Path.Combine(dir, "6-left-alone.png"), 1080, 780, w => w.OpenGuide("left-alone"));
+        Shot(Path.Combine(dir, "6-left-alone.png"), 1080, 780, w => { w.OpenGuide("left-alone"); ((System.Windows.Controls.ScrollViewer)w.Window.FindName("GuidesPage")).ScrollToEnd(); });
         List<Outcome> r = Runner.Apply(t, b);
         foreach (Outcome o in r.Where(o => o.Error != null)) Console.WriteLine("  " + o.Tweak.Id + ": " + o.Error);
         Check("every tweak applies", r.Count == t.Count && r.All(o => o.Error == null) && t.All(x => x.IsOn()));
@@ -203,7 +214,7 @@ static class Tests
         Window win = ui.Window;
         FrameworkElement c = (FrameworkElement)win.Content;
         win.Content = null;
-        System.Windows.Controls.Border host = new System.Windows.Controls.Border { Background = win.Background, Child = c, Width = w, Height = h };
+        System.Windows.Controls.Border host = new System.Windows.Controls.Border { Background = win.Background, Child = c, Width = w, Height = h, Resources = win.Resources };
         System.Windows.Documents.TextElement.SetFontFamily(host, win.FontFamily);
         System.Windows.Documents.TextElement.SetFontSize(host, win.FontSize);
         System.Windows.Documents.TextElement.SetForeground(host, win.Foreground);
