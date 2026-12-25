@@ -295,6 +295,8 @@ static class Tests
         Check("sizes the driver makes up are left out", !Sizes(r).Contains("2880x2160") && Native.UsualStretch(r) == "1440x1080");
         r = Native.Narrow(Modes(60, common).Concat(Modes(239, "1280x960 1920x1080")).ToList(), hd);
         Check("sizes that only work at 60 Hz are left out", Sizes(r) == "1280x960");
+        r = Native.Narrow(Modes(239, "1152x864 1280x1024 1440x900 1680x1050 1920x1080"), hd);
+        Check("without 1440 x 1080 it's another real 4:3 size", Native.UsualStretch(r) == "1152x864");
         r = Native.Narrow(Modes(144, common + " 1920x1200 1920x1440 2560x1440"), Mode(2560, 1440, 144));
         Check("1440p: 1920 x 1440 is the usual one", Native.UsualStretch(r) == "1920x1440" && Sizes(r).Contains("1440x1080"));
         r = Native.Narrow(Modes(120, common + " 1600x1200 1920x1200 1920x1440 2560x1440 3840x2160"), Mode(3840, 2160, 120));

@@ -752,10 +752,10 @@ namespace WyTweaks
             return tall.OrderByDescending(m => m.Width * m.Height).Take(6).OrderBy(m => m.Width).ThenBy(m => m.Height).ToList();
         }
 
-        /// <summary>The one most people mean: full height and close to 4:3, like 1440x1080. Null without any.</summary>
+        /// <summary>The one most people mean: closest to 4:3 and as high as possible, like 1440x1080. Null without any.</summary>
         public static string UsualStretch(List<DisplayMode> modes)
         {
-            return modes.OrderByDescending(m => m.Height).ThenBy(m => Math.Abs((double)m.Width / m.Height - 4 / 3.0)).Select(m => m.Width + "x" + m.Height).FirstOrDefault();
+            return modes.OrderBy(m => Math.Round(Math.Abs((double)m.Width / m.Height - 4 / 3.0), 2)).ThenByDescending(m => m.Height).Select(m => m.Width + "x" + m.Height).FirstOrDefault();
         }
 
         /// <summary>Highest refresh rate the main monitor offers at the resolution it uses now.</summary>

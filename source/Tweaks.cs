@@ -393,7 +393,7 @@ namespace WyTweaks
             return new SystemTweak
             {
                 Id = "diagnostics", Title = "Less data to Microsoft",
-                Detail = "Windows only sends what it needs to stay safe and up to date. For privacy, not for FPS",
+                Detail = "Windows only sends what it needs to stay safe and up to date. For privacy, not for FPS. Windows' settings will say your organization manages this, and that's this",
                 Settings = new[] { "diagnostics" }, Value = "1",
                 On = () => { string now = Machine.ReadSystem("diagnostics"); return now == "0" || now == "1"; }
             };
