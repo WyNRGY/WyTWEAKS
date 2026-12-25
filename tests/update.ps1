@@ -26,6 +26,7 @@ Check 'the old version closes' ($old.WaitForExit(60000))
 $new = Wait-Until 30 { Get-Process WyTWEAKS -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.Id -ne $old.Id } | Select-Object -First 1 }
 Check 'the new version opens by itself' ($null -ne $new)
 $script:win = Get-Window $new
+"      now it is version $((Get-Item $exe).VersionInfo.FileVersion)"
 Check 'it is the released file' ((Get-FileHash $exe).Hash -eq $Want)
 Check 'it says that it was updated' ((Wait-Until 10 { Find-Control 'Status' }).Current.Name -like 'Updated to version*')
 Check 'the old file is gone' (-not (Test-Path "$exe.old"))

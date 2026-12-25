@@ -80,7 +80,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           version=$(head -1 app/update.txt)
-          if gh release view "v$version" > /dev/null 2>&1; then echo "$version is already out"; else echo "new=$version" >> "$GITHUB_OUTPUT"; fi
+          draft=$(gh release view "v$version" --json isDraft --jq .isDraft 2> /dev/null || echo none)
+          # A draft is a release that was taken back. This one replaces it.
+          if [ "$draft" = true ]; then gh release delete "v$version" --yes --cleanup-tag; draft=none; fi
+          if [ "$draft" = none ]; then echo "new=$version" >> "$GITHUB_OUTPUT"; else echo "$version is already out"; fi
       # GitHub signs that these files were built here, from this public code.
       - uses: actions/attest-build-provenance@v4
         if: steps.look.outputs.new != ''
@@ -106,7 +109,7 @@ jobs:
     needs: release
     if: needs.release.outputs.published != ''
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
@@ -115,6 +118,18 @@ jobs:
         with:
           name: app
           path: app
+      # For a short while after a release GitHub still hands out the one before it.
+      - name: Wait until GitHub hands out the new version
+        shell: bash
+        run: |
+          want=$(head -1 app/update.txt | tr -d '\r'); row=0
+          for i in $(seq 1 60); do
+            got=$(curl -sfL https://github.com/WyNRGY/WyTWEAKS/releases/latest/download/update.txt | head -1 | tr -d '\r' || true)
+            if [ "$got" = "$want" ]; then row=$((row + 1)); else row=0; echo "still ${got:-nothing}"; fi
+            if [ $row -ge 5 ]; then echo "$got"; exit 0; fi
+            sleep 5
+          done
+          echo "GitHub doesn't hand out $want"; exit 1
       - name: Update from GitHub
         shell: powershell
         run: ./tests/update.ps1 -Site 'https://github.com/WyNRGY/WyTWEAKS/releases/' -Want (Get-Content app/update.txt)[1]
