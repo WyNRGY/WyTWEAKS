@@ -1,66 +1,107 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="WyTWEAKS" Width="1000" Height="780" MinWidth="820" MinHeight="560"
-        WindowStartupLocation="CenterScreen" Background="#131416" Foreground="#F1F2F4"
+        Title="WyTWEAKS" Width="1080" Height="780" MinWidth="880" MinHeight="600"
+        WindowStartupLocation="CenterScreen" Background="#101A42" Foreground="#F5F7FF"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>
-    <SolidColorBrush x:Key="Accent" Color="#FFD21E"/>
-    <SolidColorBrush x:Key="Muted" Color="#A3A8B0"/>
-    <SolidColorBrush x:Key="Line" Color="#2B2E33"/>
-    <SolidColorBrush x:Key="Panel" Color="#1B1D20"/>
+    <SolidColorBrush x:Key="Accent" Color="#FFE11F"/>
+    <SolidColorBrush x:Key="OnAccent" Color="#0B1233"/>
+    <SolidColorBrush x:Key="Muted" Color="#AEB9E1"/>
+    <SolidColorBrush x:Key="Line" Color="#26356F"/>
+    <SolidColorBrush x:Key="Side" Color="#0B1233"/>
+    <SolidColorBrush x:Key="Panel" Color="#17235A"/>
+    <SolidColorBrush x:Key="Raised" Color="#223176"/>
+    <SkewTransform x:Key="Slant" AngleX="-10"/>
 
     <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
-      <Rectangle Margin="-3" Stroke="#F1F2F4" StrokeThickness="2" RadiusX="6" RadiusY="6"/>
+      <Rectangle Margin="-4,-3" Stroke="#F5F7FF" StrokeThickness="2" RadiusX="6" RadiusY="6"/>
     </ControlTemplate></Setter.Value></Setter></Style>
 
+    <Style x:Key="Title" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Bahnschrift"/><Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontStretch" Value="Condensed"/><Setter Property="FontSize" Value="36"/>
+    </Style>
+
     <Style x:Key="Primary" TargetType="Button">
-      <Setter Property="Foreground" Value="#131416"/>
+      <Setter Property="Foreground" Value="{StaticResource OnAccent}"/>
       <Setter Property="Background" Value="{StaticResource Accent}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Padding" Value="22,10"/>
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="Padding" Value="28,12"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="B" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-        </Border>
+        <Grid>
+          <Border x:Name="B" Background="{TemplateBinding Background}" CornerRadius="6" RenderTransform="{StaticResource Slant}" RenderTransformOrigin="0.5,0.5"/>
+          <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Grid>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#FFDF5C"/></Trigger>
-          <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#E0B400"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#FFEC6B"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="B" Property="Background" Value="#E6C800"/></Trigger>
           <Trigger Property="IsEnabled" Value="False">
-            <Setter TargetName="B" Property="Background" Value="#33363B"/>
-            <Setter Property="Foreground" Value="#8A8F97"/>
+            <Setter TargetName="B" Property="Background" Value="{StaticResource Raised}"/>
+            <Setter Property="Foreground" Value="#8C99CB"/>
           </Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
 
     <Style x:Key="Secondary" TargetType="Button">
-      <Setter Property="Foreground" Value="#F1F2F4"/>
-      <Setter Property="Padding" Value="18,9"/>
+      <Setter Property="Foreground" Value="#F5F7FF"/>
+      <Setter Property="Padding" Value="20,12"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <Border x:Name="B" Background="Transparent" BorderBrush="#4A4E55" BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-        </Border>
+        <Grid>
+          <Border x:Name="B" Background="{StaticResource Raised}" CornerRadius="6" RenderTransform="{StaticResource Slant}" RenderTransformOrigin="0.5,0.5"/>
+          <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Grid>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#282B2F"/></Trigger>
-          <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="#6D7279"/><Setter TargetName="B" Property="BorderBrush" Value="#2B2E33"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#2E4094"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="#8C99CB"/><Setter TargetName="B" Property="Background" Value="{StaticResource Panel}"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
 
     <Style x:Key="Link" TargetType="Button">
-      <Setter Property="Foreground" Value="#F1F2F4"/>
+      <Setter Property="Foreground" Value="#F5F7FF"/>
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="HorizontalAlignment" Value="Left"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-        <TextBlock x:Name="T" Text="{TemplateBinding Content}" TextDecorations="Underline" Foreground="{TemplateBinding Foreground}" FontSize="13"/>
+        <TextBlock Text="{TemplateBinding Content}" TextDecorations="Underline" Foreground="{TemplateBinding Foreground}" FontSize="13"/>
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
+    <!-- Tag holds the small number on the right -->
+    <Style x:Key="Tab" TargetType="RadioButton">
+      <Setter Property="GroupName" Value="Pages"/>
+      <Setter Property="Foreground" Value="#F5F7FF"/>
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="Margin" Value="0,0,0,4"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+        <Grid Background="Transparent">
+          <Border x:Name="B" Background="Transparent" CornerRadius="6" RenderTransform="{StaticResource Slant}" RenderTransformOrigin="0.5,0.5"/>
+          <DockPanel Margin="20,0">
+            <TextBlock x:Name="N" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource Muted}" Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/>
+            <ContentPresenter VerticalAlignment="Center"/>
+          </DockPanel>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource Panel}"/></Trigger>
+          <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="B" Property="Background" Value="{StaticResource Accent}"/>
+            <Setter Property="Foreground" Value="{StaticResource OnAccent}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter TargetName="N" Property="Foreground" Value="{StaticResource OnAccent}"/>
+          </Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -71,70 +112,129 @@
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
         <Grid Background="Transparent">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-          <Border x:Name="Box" Width="20" Height="20" CornerRadius="3" BorderThickness="1.5" BorderBrush="#6D7279" Background="Transparent" VerticalAlignment="Top" Margin="0,1,14,0">
-            <Path x:Name="Tick" Data="M4,9 L7.5,12.5 L13.5,5" Stroke="#131416" StrokeThickness="2.4" Visibility="Collapsed"/>
-          </Border>
+          <Grid Width="24" Height="22" VerticalAlignment="Top" Margin="2,0,16,0">
+            <Border x:Name="Box" CornerRadius="4" BorderThickness="2" BorderBrush="#6F7FC0" Background="Transparent" RenderTransform="{StaticResource Slant}" RenderTransformOrigin="0.5,0.5"/>
+            <Path x:Name="Tick" Data="M6,11.5 L10,15.5 L18,6.5" Stroke="{StaticResource OnAccent}" StrokeThickness="3" Visibility="Collapsed"/>
+          </Grid>
           <ContentPresenter Grid.Column="1"/>
         </Grid>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#F1F2F4"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#F5F7FF"/></Trigger>
           <Trigger Property="IsChecked" Value="True">
             <Setter TargetName="Box" Property="Background" Value="{StaticResource Accent}"/>
             <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
             <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
           </Trigger>
           <Trigger Property="IsEnabled" Value="False">
-            <Setter TargetName="Box" Property="BorderBrush" Value="#3A3D42"/>
-            <Setter TargetName="Box" Property="Background" Value="Transparent"/>
-            <Setter TargetName="Tick" Property="Stroke" Value="#8A8F97"/>
+            <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Raised}"/>
+            <Setter TargetName="Box" Property="Background" Value="{StaticResource Raised}"/>
+            <Setter TargetName="Tick" Property="Stroke" Value="{StaticResource Muted}"/>
           </Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
 
+    <Style x:Key="GuideHead" TargetType="ToggleButton">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+        <DockPanel Background="Transparent">
+          <Path x:Name="Arrow" DockPanel.Dock="Right" Data="M1,1 L7,7 L13,1" Stroke="{StaticResource Muted}" StrokeThickness="2" VerticalAlignment="Center" Margin="16,0,4,0"/>
+          <ContentPresenter/>
+        </DockPanel>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Arrow" Property="Data" Value="M1,7 L7,1 L13,7"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Arrow" Property="Stroke" Value="{StaticResource Accent}"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
+    <Style x:Key="Guide" TargetType="Expander">
+      <Setter Property="Foreground" Value="#F5F7FF"/>
+      <Setter Property="Margin" Value="0,0,0,8"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Expander">
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="20,14">
+          <StackPanel>
+            <ToggleButton Style="{StaticResource GuideHead}" Content="{TemplateBinding Header}"
+                          IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"/>
+            <ContentPresenter x:Name="Body" Visibility="Collapsed" Margin="0,16,0,4"/>
+          </StackPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsExpanded" Value="True"><Setter TargetName="Body" Property="Visibility" Value="Visible"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
     <Style TargetType="ScrollBar">
-      <Setter Property="Width" Value="10"/><Setter Property="MinWidth" Value="10"/>
+      <Setter Property="Width" Value="12"/><Setter Property="MinWidth" Value="12"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
         <Track x:Name="PART_Track" IsDirectionReversed="True">
           <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
-            <Border Background="#44484F" CornerRadius="3" Margin="4,0,0,0"/>
+            <Border Background="#3A4C9E" CornerRadius="4" Margin="4,0,0,0"/>
           </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
         </Track>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
+    <Style TargetType="ScrollViewer">
+      <Setter Property="VerticalScrollBarVisibility" Value="Auto"/><Setter Property="Focusable" Value="False"/>
+      <Setter Property="Padding" Value="0,0,16,0"/><Setter Property="Visibility" Value="Collapsed"/>
+    </Style>
   </Window.Resources>
 
   <Grid>
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="228"/><ColumnDefinition/></Grid.ColumnDefinitions>
 
-    <StackPanel Margin="32,24,32,20">
-      <TextBlock FontFamily="Bahnschrift" FontWeight="Bold" FontStretch="Condensed" FontSize="40"><Run Text="Wy" Foreground="{StaticResource Accent}"/><Run Text="TWEAKS"/></TextBlock>
-      <TextBlock Text="Fortnite tweaks for Windows, made by wynrgy" Foreground="{StaticResource Muted}" Margin="0,2,0,0"/>
-    </StackPanel>
-
-    <Grid Grid.Row="1" Margin="32,0">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="1.65*"/><ColumnDefinition Width="28"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
+    <Border Background="{StaticResource Side}" Padding="20,24">
       <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Text="Tweaks" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,4"/>
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="TweakList" Margin="0,0,8,16"/></ScrollViewer>
+        <Image x:Name="Logo" DockPanel.Dock="Top" Stretch="Uniform" Margin="0,0,0,24"/>
+        <StackPanel DockPanel.Dock="Bottom">
+          <Button x:Name="DesktopButton" Style="{StaticResource Secondary}" Content="Put it on my desktop" Padding="12,10" Margin="4,0,4,16"/>
+          <TextBlock Text="Made by wynrgy" Foreground="{StaticResource Muted}" FontSize="13"/>
+          <TextBlock x:Name="VersionText" Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap" Margin="0,2,0,0"/>
+        </StackPanel>
+        <StackPanel>
+          <RadioButton x:Name="FortniteTab" Style="{StaticResource Tab}" Content="Fortnite"/>
+          <RadioButton x:Name="WindowsTab" Style="{StaticResource Tab}" Content="Windows"/>
+          <RadioButton x:Name="StartupTab" Style="{StaticResource Tab}" Content="Startup apps"/>
+          <RadioButton x:Name="PcTab" Style="{StaticResource Tab}" Content="Your PC"/>
+          <RadioButton x:Name="GuidesTab" Style="{StaticResource Tab}" Content="Guides"/>
+        </StackPanel>
       </DockPanel>
-      <Border Grid.Column="2" Background="{StaticResource Panel}" CornerRadius="6" Padding="20,16,12,8" Margin="0,0,0,20" VerticalAlignment="Top">
+    </Border>
+
+    <Grid Grid.Column="1">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+      <Border x:Name="UpdateBar" Visibility="Collapsed" Background="{StaticResource Raised}" Padding="32,12">
         <DockPanel>
-          <TextBlock DockPanel.Dock="Top" Text="Your PC" FontSize="17" FontWeight="SemiBold"/>
-          <TextBlock DockPanel.Dock="Top" Text="Things an app can't fix for you" Foreground="{StaticResource Muted}" FontSize="13" Margin="0,2,0,6"/>
-          <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"><StackPanel x:Name="CheckList" Margin="0,0,8,0">
-            <TextBlock Text="Checking..." Foreground="{StaticResource Muted}" Margin="0,8"/>
-          </StackPanel></ScrollViewer>
+          <Button x:Name="UpdateButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Update now" Padding="20,8" FontSize="14"/>
+          <TextBlock x:Name="UpdateText" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,24,0"/>
+        </DockPanel>
+      </Border>
+
+      <StackPanel Grid.Row="1" Margin="32,24,32,16">
+        <TextBlock x:Name="PageTitle" Style="{StaticResource Title}"/>
+        <TextBlock x:Name="PageText" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+      </StackPanel>
+
+      <Grid Grid.Row="2" Margin="32,0,16,0">
+        <ScrollViewer x:Name="FortnitePage"><StackPanel x:Name="FortniteList" Margin="0,0,0,24"/></ScrollViewer>
+        <ScrollViewer x:Name="WindowsPage"><StackPanel x:Name="WindowsList" Margin="0,0,0,24"/></ScrollViewer>
+        <ScrollViewer x:Name="StartupPage"><StackPanel x:Name="StartupList" Margin="0,0,0,24"/></ScrollViewer>
+        <ScrollViewer x:Name="PcPage"><StackPanel x:Name="CheckList" Margin="0,0,0,24">
+          <TextBlock Text="Checking your PC" Foreground="{StaticResource Muted}"/>
+        </StackPanel></ScrollViewer>
+        <ScrollViewer x:Name="GuidesPage"><StackPanel x:Name="GuideList" Margin="0,0,0,24"/></ScrollViewer>
+      </Grid>
+
+      <Border x:Name="ActionBar" Grid.Row="3" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="32,16">
+        <DockPanel>
+          <Button x:Name="ApplyButton" DockPanel.Dock="Right" Style="{StaticResource Primary}"/>
+          <Button x:Name="UndoButton" DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Undo everything" Margin="0,0,16,0"/>
+          <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,24,0"/>
         </DockPanel>
       </Border>
     </Grid>
-
-    <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="32,16">
-      <DockPanel LastChildFill="True">
-        <Button x:Name="ApplyButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Apply selected"/>
-        <Button x:Name="UndoButton" DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Undo everything" Margin="0,0,12,0"/>
-        <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,20,0"/>
-      </DockPanel>
-    </Border>
   </Grid>
 </Window>

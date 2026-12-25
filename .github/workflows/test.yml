@@ -1,8 +1,7 @@
-name: Build and test
+name: Build, test, release
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches: ['**', '!screenshots']
 permissions:
   contents: read
 
@@ -28,12 +27,14 @@ jobs:
           name: app
           path: |
             WyTWEAKS.exe
+            update.txt
             README.txt
+            RELEASE_NOTES.md
             source
 
   screenshots:
     needs: test
-    if: always() && github.ref == 'refs/heads/main'
+    if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -53,27 +54,56 @@ jobs:
           git commit -qm "Screenshots of ${GITHUB_SHA::7}"
           git push -f origin screenshots
 
-  # Runs only for a version tag, and only after the tests passed. It publishes
-  # the same file that was tested.
+  # On main, after the tests passed: if this version isn't out yet, publish the
+  # same file that was tested. Raising the version in source/Info.cs is all it takes.
   release:
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      published: ${{ steps.publish.outputs.published }}
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: app
-          path: WyTWEAKS
-      - name: Zip and publish
+          path: app
+      - name: Publish a new version
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          version=$(head -1 app/update.txt)
+          if gh release view "v$version" > /dev/null 2>&1; then echo "$version is already out"; exit 0; fi
+          mkdir WyTWEAKS && cp -r app/WyTWEAKS.exe app/README.txt app/source WyTWEAKS/
           zip -qr WyTWEAKS.zip WyTWEAKS
-          {
-            echo "Unzip, then open WyTWEAKS.exe. Close Fortnite before you apply."
-            echo
-            echo "SHA-256 of WyTWEAKS.exe: $(sha256sum WyTWEAKS/WyTWEAKS.exe | cut -d' ' -f1)"
-          } > notes.txt
-          gh release create "$GITHUB_REF_NAME" WyTWEAKS.zip --repo "$GITHUB_REPOSITORY" --title "WyTWEAKS ${GITHUB_REF_NAME#v}" --notes-file notes.txt --verify-tag
+          { cat app/RELEASE_NOTES.md; echo; echo "SHA-256 of WyTWEAKS.exe: $(tail -1 app/update.txt)"; } > notes.txt
+          gh release create "v$version" WyTWEAKS.zip app/WyTWEAKS.exe app/update.txt --title "WyTWEAKS $version" --notes-file notes.txt --target "$GITHUB_SHA"
+          echo "published=v$version" >> "$GITHUB_OUTPUT"
+
+  # Right after a release: an older version updates itself from the real download.
+  # If that fails, the release is taken back, so nobody gets a broken update.
+  update-for-real:
+    needs: release
+    if: needs.release.outputs.published != ''
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+          path: app
+      - name: Update from GitHub
+        shell: powershell
+        run: ./tests/update.ps1 -Site 'https://github.com/WyNRGY/WyTWEAKS/releases/' -Want (Get-Content app/update.txt)[1]
+      - name: Take the release back
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "${{ needs.release.outputs.published }}" --draft

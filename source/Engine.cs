@@ -1,7 +1,8 @@
 // WyTWEAKS by wynrgy
 // Every change the app can make is in this file. It only touches the current
 // user's own settings (HKEY_CURRENT_USER, the active power plan and Fortnite's
-// settings file), so it never needs administrator rights. It never goes online.
+// settings file), so it never needs administrator rights. The list of tweaks is
+// in Tweaks.cs.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -21,6 +22,8 @@ namespace WyTweaks
         public static string RegistryPrefix = "";
         public static bool LiveSystem = true;
         public static string DataDir = Path.Combine(Local, "WyTWEAKS");
+        public static string Desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        public static string StartupFolder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
         public static string FortniteConfig = Path.Combine(Local, @"FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini");
     }
 
@@ -66,6 +69,11 @@ namespace WyTweaks
             return map.ContainsKey(id) && map[id].TryGetValue(item, out value);
         }
 
+        public List<KeyValuePair<string, string>> Items(string id)
+        {
+            return map.ContainsKey(id) ? map[id].ToList() : new List<KeyValuePair<string, string>>();
+        }
+
         public void Forget(string id) { map.Remove(id); Save(); }
 
         public void Save()
@@ -89,10 +97,12 @@ namespace WyTweaks
     public abstract class Tweak
     {
         public string Id;
+        public string Group;
         public string Title;
         public string Detail;
+        public bool Extra;      // useful for some people, so not part of "recommended"
 
-        public virtual bool Recommended { get { return true; } }
+        public virtual bool Recommended { get { return !Extra; } }
         /// <summary>Null when the tweak can be used on this PC, otherwise a short reason.</summary>
         public virtual string WhyNot() { return null; }
         public abstract bool IsOn();
@@ -126,7 +136,7 @@ namespace WyTweaks
             {
                 object next = e.Next(Read(e));
                 using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Places.RegistryPrefix + e.Path))
-                    k.SetValue(e.Name, next, next is int ? RegistryValueKind.DWord : RegistryValueKind.String);
+                    k.SetValue(e.Name, next, KindOf(next));
             }
             if (AfterChange != null && Places.LiveSystem) AfterChange();
         }
@@ -142,6 +152,7 @@ namespace WyTweaks
                     if (saved == "absent") k.DeleteValue(e.Name, false);
                     else if (saved.StartsWith("dword:")) k.SetValue(e.Name, int.Parse(saved.Substring(6)), RegistryValueKind.DWord);
                     else if (saved.StartsWith("sz:")) k.SetValue(e.Name, saved.Substring(3), RegistryValueKind.String);
+                    else if (saved.StartsWith("bin:")) k.SetValue(e.Name, Convert.FromBase64String(saved.Substring(4)), RegistryValueKind.Binary);
                 }
             }
             if (AfterChange != null && Places.LiveSystem) AfterChange();
@@ -154,12 +165,18 @@ namespace WyTweaks
                 return k == null ? null : k.GetValue(e.Name);
         }
 
+        static RegistryValueKind KindOf(object v)
+        {
+            return v is int ? RegistryValueKind.DWord : v is byte[] ? RegistryValueKind.Binary : RegistryValueKind.String;
+        }
+
         static string Encode(RegEdit e)
         {
             object v = Read(e);
             if (v == null) return "absent";
             if (v is int) return "dword:" + (int)v;
             if (v is string) return "sz:" + (string)v;
+            if (v is byte[]) return "bin:" + Convert.ToBase64String((byte[])v);
             throw new InvalidOperationException("Windows stores this setting in a way WyTWEAKS doesn't know, so it was left alone.");
         }
     }
@@ -172,8 +189,9 @@ namespace WyTweaks
         public PowerPlanTweak()
         {
             Id = "power";
+            Group = Groups.Windows;
             Title = "High performance power plan";
-            Detail = "Keeps the CPU from slowing down between fights. Uses more power, so skip it on a laptop battery.";
+            Detail = "Keeps the CPU from slowing down between fights. Uses more power, so skip it on a laptop battery";
         }
 
         public override bool Recommended { get { return !Native.HasBattery(); } }
@@ -195,6 +213,47 @@ namespace WyTweaks
         {
             string saved;
             if (b.TryGet(Id, "plan", out saved)) Native.SetPlan(new Guid(saved));
+            b.Forget(Id);
+        }
+    }
+
+    /// <summary>Changes one value of the power plan that is active, for when the PC is plugged in.</summary>
+    public sealed class UsbPowerTweak : Tweak
+    {
+        static readonly Guid Usb = new Guid("2a737441-1930-4402-8d77-b2bebba308a3");
+        static readonly Guid Suspend = new Guid("48e6b7a6-50f5-4782-a5d4-53bb8f07e226");
+
+        public UsbPowerTweak()
+        {
+            Id = "usb";
+            Group = Groups.Windows;
+            Title = "USB ports stay awake";
+            Detail = "Stops Windows from putting your mouse, keyboard or controller to sleep to save power";
+        }
+
+        public override string WhyNot()
+        {
+            uint v;
+            return Native.TryReadPlanValue(Native.ActivePlan(), Usb, Suspend, out v) ? null : "Not on this PC";
+        }
+        public override bool IsOn()
+        {
+            uint v;
+            return Native.TryReadPlanValue(Native.ActivePlan(), Usb, Suspend, out v) && v == 0;
+        }
+        public override void Apply(Backup b)
+        {
+            Guid plan = Native.ActivePlan();
+            uint v;
+            if (!Native.TryReadPlanValue(plan, Usb, Suspend, out v)) throw new InvalidOperationException("Couldn't read the USB setting.");
+            b.Remember(Id, plan.ToString(), v.ToString());
+            b.Save();
+            Native.WritePlanValue(plan, Usb, Suspend, 0);
+        }
+        public override void Undo(Backup b)
+        {
+            foreach (KeyValuePair<string, string> saved in b.Items(Id))
+                Native.WritePlanValue(new Guid(saved.Key), Usb, Suspend, uint.Parse(saved.Value));
             b.Forget(Id);
         }
     }
@@ -266,6 +325,9 @@ namespace WyTweaks
     {
         /// <summary>The values this tweak wants, given the file as it is now.</summary>
         public Func<Ini, List<IniEdit>> Wanted;
+        public Func<string> Blocker;
+
+        public FortniteTweak() { Group = Groups.Fortnite; }
 
         List<IniEdit> Pending(Ini ini)
         {
@@ -279,7 +341,11 @@ namespace WyTweaks
 
         public override string WhyNot()
         {
-            return File.Exists(Places.FortniteConfig) ? null : "Open Fortnite once first";
+            if (!File.Exists(Places.FortniteConfig)) return Fortnite.NotStartedYet;
+            if (Blocker != null && Blocker() != null) return Blocker();
+            // Some versions of the game don't write every setting. Nothing to change means nothing to offer.
+            Ini ini = new Ini(Places.FortniteConfig);
+            return Wanted(ini).Any(e => ini.Get(e.Section, e.Key) != null) ? null : "Not in this Fortnite version";
         }
 
         public override bool IsOn() { return Pending(new Ini(Places.FortniteConfig)).Count == 0; }
@@ -320,6 +386,7 @@ namespace WyTweaks
     {
         const string Main = "/Script/FortniteGame.FortGameUserSettings";
         const string Scale = "ScalabilityGroups";
+        public const string NotStartedYet = "Open Fortnite once first";
 
         public static readonly string[] AllKeys =
         {
@@ -328,6 +395,9 @@ namespace WyTweaks
             Main + "|LastUserConfirmedResolutionSizeX", Main + "|LastUserConfirmedResolutionSizeY",
             Main + "|bUseVSync", Main + "|LatencyTweak2",
             Main + "|bMotionBlur", Main + "|bShowGrass", Main + "|bUseNanite",
+            Main + "|bEnableDLSSFrameGeneration", Main + "|FrameRateLimit", Main + "|bShowFPS",
+            Main + "|bUseDynamicResolution", Main + "|bUseHDRDisplayOutput",
+            Scale + "|sg.ViewDistanceQuality", Scale + "|sg.TextureQuality",
             Scale + "|sg.ShadowQuality", Scale + "|sg.GlobalIlluminationQuality", Scale + "|sg.ReflectionQuality",
             Scale + "|sg.PostProcessQuality", Scale + "|sg.EffectsQuality", Scale + "|sg.AntiAliasingQuality"
         };
@@ -353,19 +423,14 @@ namespace WyTweaks
                 }
             }
             e.Add(new IniEdit(Main, "bUseVSync", "False"));
-            // NVIDIA Reflex: switch it on if it is off, keep "On + Boost" if that was picked.
-            if (ini.Get(Main, "LatencyTweak2") == "0") e.Add(new IniEdit(Main, "LatencyTweak2", "1"));
             return e;
         }
 
-        public static List<IniEdit> LowGraphics(Ini ini)
+        /// <summary>A tweak that sets fixed values, written as "Key=Value". Keys with a dot are quality levels.</summary>
+        public static Func<Ini, List<IniEdit>> Set(params string[] values)
         {
-            List<IniEdit> e = new List<IniEdit>();
-            foreach (string k in new[] { "bMotionBlur", "bShowGrass", "bUseNanite" }) e.Add(new IniEdit(Main, k, "False"));
-            foreach (string k in new[] { "sg.ShadowQuality", "sg.GlobalIlluminationQuality", "sg.ReflectionQuality",
-                                         "sg.PostProcessQuality", "sg.EffectsQuality", "sg.AntiAliasingQuality" })
-                e.Add(new IniEdit(Scale, k, "0"));
-            return e;
+            return ini => values.Select(v => v.Split('=')).Select(v =>
+                new IniEdit(v[0].StartsWith("sg.") ? Scale : Main, v[0], v[1])).ToList();
         }
 
         public static void MustBeClosed()
@@ -400,149 +465,6 @@ namespace WyTweaks
         }
     }
 
-    // ------------------------------------------------------------------ the list
-
-    public static class Tweaks
-    {
-        public static List<Tweak> All()
-        {
-            List<Tweak> all = new List<Tweak>();
-
-            all.Add(new FortniteTweak
-            {
-                Id = "fn-fullscreen",
-                Title = "Fortnite in real fullscreen",
-                Detail = "Fullscreen, VSync off, NVIDIA Reflex on. Lowest input delay. A stretched resolution is kept.",
-                Wanted = Fortnite.Fullscreen
-            });
-            all.Add(new FortniteTweak
-            {
-                Id = "fn-low",
-                Title = "Fortnite low graphics",
-                Detail = "Shadows, effects, post processing, grass and motion blur off. View distance, textures and 3D resolution stay as you set them.",
-                Wanted = Fortnite.LowGraphics
-            });
-            all.Add(new PowerPlanTweak());
-
-            RegistryTweak mode = new RegistryTweak
-            {
-                Id = "gamemode",
-                Title = "Windows Game Mode",
-                Detail = "Holds back Windows Update and background work while a game is open."
-            };
-            mode.Edits.Add(new RegEdit
-            {
-                Path = @"Software\Microsoft\GameBar", Name = "AutoGameModeEnabled",
-                Next = o => 1,
-                Ok = o => o == null || Equals(o, 1)      // Windows has it on unless it was switched off
-            });
-            all.Add(mode);
-
-            RegistryTweak rec = new RegistryTweak
-            {
-                Id = "bgrecord",
-                Title = "Stop background recording",
-                Detail = "Xbox Game Bar stops recording all the time. You can still start a recording yourself."
-            };
-            rec.Edits.Add(new RegEdit
-            {
-                Path = @"Software\Microsoft\Windows\CurrentVersion\GameDVR", Name = "HistoricalCaptureEnabled",
-                Next = o => 0,
-                Ok = o => o == null || Equals(o, 0)      // off unless it was switched on
-            });
-            all.Add(rec);
-
-            RegistryTweak sticky = new RegistryTweak
-            {
-                Id = "sticky",
-                Title = "No Sticky Keys popup",
-                Detail = "Tapping Shift five times no longer throws you out of the game.",
-                AfterChange = Native.ReloadStickyKeys
-            };
-            sticky.Edits.Add(new RegEdit
-            {
-                Path = @"Control Panel\Accessibility\StickyKeys", Name = "Flags",
-                Next = o => (StickyFlags(o) & ~4).ToString(),   // 4 = the Shift x5 shortcut
-                Ok = o => (StickyFlags(o) & 4) == 0
-            });
-            all.Add(sticky);
-
-            RegistryTweak mouse = new RegistryTweak
-            {
-                Id = "mouse",
-                Title = "Mouse acceleration off",
-                Detail = "The same hand movement always moves the same distance. Your desktop mouse will feel a bit different.",
-                AfterChange = Native.ReloadMouse
-            };
-            foreach (string n in new[] { "MouseSpeed", "MouseThreshold1", "MouseThreshold2" })
-                mouse.Edits.Add(new RegEdit
-                {
-                    Path = @"Control Panel\Mouse", Name = n,
-                    Next = o => "0",
-                    Ok = o => Equals(o, "0")
-                });
-            all.Add(mouse);
-
-            RegistryTweak windowed = new RegistryTweak
-            {
-                Id = "windowed",
-                Title = "Faster windowed games",
-                Detail = "Windows 11's own option that cuts delay in older games running in a window or borderless.",
-                Blocker = () => Native.WindowsBuild() >= 22000 ? null : "Needs Windows 11"
-            };
-            windowed.Edits.Add(new RegEdit
-            {
-                Path = GpuPrefs, Name = "DirectXUserGlobalSettings",
-                Next = o => WithPair(o as string, "SwapEffectUpgradeEnable", "1"),
-                Ok = o => GetPair(o as string, "SwapEffectUpgradeEnable") == "1"
-            });
-            all.Add(windowed);
-
-            string exe = Fortnite.FindExe();
-            if (exe != null && Checkup.GpuCount() > 1)
-            {
-                RegistryTweak gpu = new RegistryTweak
-                {
-                    Id = "gpu",
-                    Title = "Fortnite on the fast graphics card",
-                    Detail = "This PC has two graphics chips. Makes sure Fortnite gets the strong one."
-                };
-                gpu.Edits.Add(new RegEdit
-                {
-                    Path = GpuPrefs, Name = exe,
-                    Next = o => WithPair(o as string, "GpuPreference", "2"),
-                    Ok = o => GetPair(o as string, "GpuPreference") == "2"
-                });
-                all.Add(gpu);
-            }
-            return all;
-        }
-
-        const string GpuPrefs = @"Software\Microsoft\DirectX\UserGpuPreferences";
-
-        static int StickyFlags(object o)
-        {
-            int n;
-            return int.TryParse(o as string, out n) ? n : 510;   // 510 is the Windows default
-        }
-
-        // These values are lists like "A=1;B=0;". Change one entry and keep the rest.
-        public static string GetPair(string list, string key)
-        {
-            foreach (string p in (list ?? "").Split(';'))
-                if (p.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) return p.Substring(key.Length + 1);
-            return null;
-        }
-
-        public static string WithPair(string list, string key, string value)
-        {
-            List<string> parts = (list ?? "").Split(';').Where(p => p.Length > 0).ToList();
-            int i = parts.FindIndex(p => p.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase));
-            if (i >= 0) parts[i] = key + "=" + value; else parts.Add(key + "=" + value);
-            return string.Join(";", parts) + ";";
-        }
-    }
-
     // ------------------------------------------------------------------ Windows calls
 
     public struct DisplayMode { public int Width, Height, Hz; }
@@ -568,6 +490,22 @@ namespace WyTweaks
             if (PowerSetActiveScheme(IntPtr.Zero, ref g) != 0) throw new InvalidOperationException("Windows didn't accept the power plan.");
         }
 
+        [DllImport("powrprof.dll")] static extern uint PowerReadACValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, out uint value);
+        [DllImport("powrprof.dll")] static extern uint PowerWriteACValueIndex(IntPtr root, ref Guid scheme, ref Guid sub, ref Guid setting, uint value);
+
+        public static bool TryReadPlanValue(Guid plan, Guid sub, Guid setting, out uint value)
+        {
+            return PowerReadACValueIndex(IntPtr.Zero, ref plan, ref sub, ref setting, out value) == 0;
+        }
+
+        public static void WritePlanValue(Guid plan, Guid sub, Guid setting, uint value)
+        {
+            if (PowerWriteACValueIndex(IntPtr.Zero, ref plan, ref sub, ref setting, value) != 0)
+                throw new InvalidOperationException("Windows didn't accept the power setting.");
+            Guid active = ActivePlan();
+            PowerSetActiveScheme(IntPtr.Zero, ref active);      // makes a changed value count right away
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         struct PowerStatus { public byte Ac, BatteryFlag, Percent, Saver; public int Life, Full; }
         [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out PowerStatus s);
@@ -578,8 +516,12 @@ namespace WyTweaks
         }
 
         [StructLayout(LayoutKind.Sequential)] struct Sticky { public int Size, Flags; }
+        [StructLayout(LayoutKind.Sequential)] struct FilterKeys { public int Size, Flags, Wait, Delay, Repeat, Bounce; }
         [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint param, int[] data, uint flags);
         [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint param, ref Sticky data, uint flags);
+
+        [DllImport("user32.dll", SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint param, ref FilterKeys data, uint flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeoutW(IntPtr window, uint msg, IntPtr w, string l, uint flags, uint ms, out IntPtr result);
 
         static int ReadInt(string path, string name, int fallback)
         {
@@ -600,6 +542,31 @@ namespace WyTweaks
         {
             Sticky s = new Sticky { Size = 8, Flags = ReadInt(@"Control Panel\Accessibility\StickyKeys", "Flags", 510) };
             SystemParametersInfo(0x003B, 8, ref s, 2);
+        }
+
+        public static void ReloadFilterKeys()
+        {
+            FilterKeys f = new FilterKeys { Size = 24 };
+            if (SystemParametersInfo(0x0032, 24, ref f, 0))
+            {
+                f.Flags = ReadInt(@"Control Panel\Accessibility\Keyboard Response", "Flags", 126);
+                SystemParametersInfo(0x0033, 24, ref f, 2);
+            }
+            Sticky t = new Sticky { Size = 8, Flags = ReadInt(@"Control Panel\Accessibility\ToggleKeys", "Flags", 62) };
+            SystemParametersInfo(0x0035, 8, ref t, 2);
+        }
+
+        public static void ReloadAnimations()
+        {
+            Sticky a = new Sticky { Size = 8, Flags = ReadInt(@"Control Panel\Desktop\WindowMetrics", "MinAnimate", 1) };
+            SystemParametersInfo(0x0049, 8, ref a, 2);
+        }
+
+        /// <summary>Tells Windows that a look setting changed, so nobody has to sign out.</summary>
+        public static void ReloadColors()
+        {
+            IntPtr r;
+            SendMessageTimeoutW(new IntPtr(0xFFFF), 0x001A, IntPtr.Zero, "ImmersiveColorSet", 2, 500, out r);
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

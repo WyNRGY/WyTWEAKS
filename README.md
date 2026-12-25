@@ -1,4 +1,4 @@
-# WyTWEAKS
+<img src="docs/logo.png" alt="WyTWEAKS" width="420">
 
 Fortnite tweaks for Windows, made by wynrgy.
 
@@ -6,26 +6,36 @@ Fortnite tweaks for Windows, made by wynrgy.
 
 ![The WyTWEAKS window](docs/window.png)
 
-Tick what you want, press **Apply selected**. **Undo everything** puts your old settings back.
+Tick what you want and press **Apply**. **Undo everything** puts your old settings back. New versions show up inside the app and install with one click.
 
-| Tweak | What it changes |
+## Tweaks
+
+| Fortnite | What it changes |
 | --- | --- |
-| Fortnite in real fullscreen | Fullscreen, VSync off, NVIDIA Reflex on. A stretched resolution is kept |
-| Fortnite low graphics | Shadows, effects, post processing, grass and motion blur off |
-| High performance power plan | Windows' own plan. Not suggested on laptops |
-| Windows Game Mode | On |
-| Stop background recording | Xbox Game Bar only records when you ask it to |
-| No Sticky Keys popup | Tapping Shift five times does nothing |
-| Mouse acceleration off | Same hand movement, same distance |
-| Faster windowed games | Windows 11's own option |
-| Fortnite on the fast graphics card | Only shown on PCs with two graphics chips |
+| Real fullscreen | Fullscreen, VSync off. A stretched resolution is kept |
+| Low graphics | Shadows, effects, post processing, grass and motion blur off |
+| NVIDIA Reflex on + Boost | Also turns off frame generation. NVIDIA cards only |
+| No FPS limit | Unlimited |
+| Short view distance, low textures, HDR and dynamic resolution off, FPS counter | Only if you want them |
+| Fast graphics card, fullscreen optimizations | Only shown when they can matter |
 
-It also checks your RAM speed, monitor Hz, internet connection and background apps, and tells you what to fix yourself.
+| Windows | What it changes |
+| --- | --- |
+| High performance power plan | Windows' own plan. Not suggested on laptops |
+| USB ports stay awake | USB power saving off while plugged in |
+| Game Mode, background recording | On, and off |
+| Mouse acceleration off | Same hand movement, same distance |
+| No Sticky Keys or Filter Keys popup | The keyboard shortcuts for them |
+| Faster windowed games | Windows 11's own option |
+| Transparency, animations, suggested apps and tips | Off |
+| Notifications, ad tracking, Xbox button, End task on the taskbar | Only if you want them |
+
+**Startup apps** lists what starts together with Windows, so you can stop it. **Your PC** checks RAM speed, monitor Hz, internet, graphics driver, disk space and background apps. **Guides** has the steps for what an app can't change for you.
 
 ## What it doesn't do
 
 - It never asks for admin rights.
-- It never goes online and collects nothing.
+- It collects nothing. It only goes online to ask GitHub for a newer version, and downloads it when you press Update now.
 - It doesn't touch Windows security, Fortnite's game files or the anti-cheat.
 - It doesn't promise extra FPS. That depends on your PC.
 
@@ -33,8 +43,14 @@ It also checks your RAM speed, monitor Hz, internet connection and background ap
 
 The app isn't signed, so Windows may warn you about it. If Smart App Control is on, Windows blocks it completely. Leave Smart App Control on.
 
-## Build it yourself
+## Put out an update
 
-Run `source/build.ps1`. It uses the C# compiler that comes with Windows. Every push is built and tested on GitHub: see [tests/run.ps1](tests/run.ps1).
+1. Change something and raise both version numbers in [source/Info.cs](source/Info.cs).
+2. Write what's new in [RELEASE_NOTES.md](RELEASE_NOTES.md).
+3. Push to `main`.
+
+GitHub builds and tests every push. A version number that isn't out yet gets released when the tests pass, and everyone's app offers it. If updating to it doesn't work, the release is taken back by itself.
+
+To build it on your own PC, run `source/build.ps1`. It uses the C# compiler that comes with Windows.
 
 Not made or endorsed by Epic Games.

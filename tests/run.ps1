@@ -1,55 +1,67 @@
-# Tests WyTWEAKS. Meant for a throwaway machine (GitHub Actions): the second half
+# Tests WyTWEAKS. Meant for a throwaway machine (GitHub Actions): from part 2 on it
 # runs the real WyTWEAKS.exe and changes that machine's real settings.
 $ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This changes real settings, so it only runs on GitHub Actions.' }
 $root = Split-Path $PSScriptRoot
 $exe = Join-Path $root 'WyTWEAKS.exe'
 $out = Join-Path $root 'out'
 $net = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
-if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This changes real settings, so it only runs on GitHub Actions.' }
+$data = "$env:LOCALAPPDATA\WyTWEAKS"
 New-Item -ItemType Directory -Force $out | Out-Null
-$script:bad = 0
-function Check($name, $ok) { if ($ok) { "pass  $name" } else { "FAIL  $name"; $script:bad++ } }
+. "$PSScriptRoot\window.ps1"
 
 '== 1. The code, against copies'
-& "$net\csc.exe" /nologo /target:exe "/out:$out\Tests.exe" /main:Tests "/resource:$root\source\MainWindow.xaml,MainWindow.xaml" "/lib:$net\WPF" `
+& "$net\csc.exe" /nologo /target:exe "/out:$out\Tests.exe" /main:Tests "/resource:$root\source\MainWindow.xaml,MainWindow.xaml" "/resource:$root\source\Logo.xaml,Logo.xaml" "/lib:$net\WPF" `
     /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:UIAutomationTypes.dll /r:System.Xaml.dll /r:System.Management.dll /r:System.Core.dll `
-    "$root\source\Engine.cs" "$root\source\Checkup.cs" "$root\source\App.cs" "$PSScriptRoot\Tests.cs"
+    (Get-ChildItem "$root\source\*.cs" | ForEach-Object { $_.FullName }) "$PSScriptRoot\Tests.cs"
 if ($LASTEXITCODE -ne 0) { throw 'The tests did not compile' }
 & "$out\Tests.exe" "$out\code" "$PSScriptRoot\fixture.ini"
 if ($LASTEXITCODE -ne 0) { $script:bad++ }
+Remove-Item "$out\Tests.exe"
 
 '== 2. The real app, on this machine'
 $cfg = "$env:LOCALAPPDATA\FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini"
 New-Item -ItemType Directory -Force (Split-Path $cfg) | Out-Null
 Copy-Item "$PSScriptRoot\fixture.ini" $cfg -Force
-function Set-Reg($path, $name, $value, $type) {
-    if (-not (Test-Path $path)) { New-Item $path -Force | Out-Null }
-    Set-ItemProperty $path $name $value -Type $type
+$cv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion'
+$watch = @(     # path, name, value before (null = not there)
+    @('HKCU:\Software\Microsoft\GameBar', 'AutoGameModeEnabled', 0),
+    @("$cv\GameDVR", 'HistoricalCaptureEnabled', 1),
+    @('HKCU:\Software\Microsoft\DirectX\UserGpuPreferences', 'DirectXUserGlobalSettings', 'SwapEffectUpgradeEnable=0;AutoHDREnable=0;'),
+    @('HKCU:\Control Panel\Mouse', 'MouseSpeed', '1'), @('HKCU:\Control Panel\Mouse', 'MouseThreshold1', '6'), @('HKCU:\Control Panel\Mouse', 'MouseThreshold2', '10'),
+    @('HKCU:\Control Panel\Accessibility\StickyKeys', 'Flags', '510'),
+    @('HKCU:\Control Panel\Accessibility\Keyboard Response', 'Flags', '126'), @('HKCU:\Control Panel\Accessibility\ToggleKeys', 'Flags', '62'),
+    @("$cv\Themes\Personalize", 'EnableTransparency', 1),
+    @('HKCU:\Control Panel\Desktop\WindowMetrics', 'MinAnimate', '1'), @("$cv\Explorer\Advanced", 'TaskbarAnimations', 1),
+    @("$cv\ContentDeliveryManager", 'SilentInstalledAppsEnabled', 1), @("$cv\ContentDeliveryManager", 'SoftLandingEnabled', $null),
+    @("$cv\PushNotifications", 'ToastEnabled', $null), @("$cv\Explorer\StartupApproved\Run", 'TestApp', $null)
+)
+foreach ($w in $watch) {
+    if (-not (Test-Path $w[0])) { New-Item $w[0] -Force | Out-Null }
+    if ($null -eq $w[2]) { Remove-ItemProperty $w[0] $w[1] -ErrorAction SilentlyContinue }
+    else { Set-ItemProperty $w[0] $w[1] $w[2] -Type $(if ($w[2] -is [int]) { 'DWord' } else { 'String' }) }
 }
-$bar = 'HKCU:\Software\Microsoft\GameBar'; $dvr = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'
-$dx = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'; $mouse = 'HKCU:\Control Panel\Mouse'; $sticky = 'HKCU:\Control Panel\Accessibility\StickyKeys'
-Set-Reg $bar AutoGameModeEnabled 0 DWord
-Set-Reg $dvr HistoricalCaptureEnabled 1 DWord
-Set-Reg $dx DirectXUserGlobalSettings 'SwapEffectUpgradeEnable=0;AutoHDREnable=0;' String
-Set-Reg $sticky Flags '510' String
-Set-Reg $mouse MouseSpeed '1' String; Set-Reg $mouse MouseThreshold1 '6' String; Set-Reg $mouse MouseThreshold2 '10' String
-powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e
+if (-not (Test-Path "$cv\Run")) { New-Item "$cv\Run" -Force | Out-Null }
+Set-ItemProperty "$cv\Run" TestApp "$env:WINDIR\System32\notepad.exe"
+$balanced = '381b4222-f694-41f0-9685-ff5bb260df2e'; $high = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+$usb = '2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+powercfg /setactive $balanced
+foreach ($plan in $balanced, $high) { powercfg /setacvalueindex $plan $usb[0] $usb[1] 1 }
 
 function Get-State {
-    $m = Get-ItemProperty $mouse
-    @(
-        "game mode $((Get-ItemProperty $bar).AutoGameModeEnabled)"
-        "background recording $((Get-ItemProperty $dvr).HistoricalCaptureEnabled)"
-        "directx $((Get-ItemProperty $dx).DirectXUserGlobalSettings)"
-        "sticky $((Get-ItemProperty $sticky).Flags)"
-        "mouse $($m.MouseSpeed) $($m.MouseThreshold1) $($m.MouseThreshold2)"
-        "plan $([regex]::Match((powercfg /getactivescheme), '[0-9a-f-]{36}').Value)"
-        "fortnite $((Get-FileHash $cfg).Hash)"
-    ) -join "`n"
+    $lines = foreach ($w in $watch) {
+        $v = (Get-ItemProperty $w[0] -ErrorAction SilentlyContinue).($w[1])
+        "$($w[0].Split('\')[-1])\$($w[1]) = $(if ($null -eq $v) { '(none)' } elseif ($v -is [byte[]]) { 'byte ' + $v[0] } else { $v })"
+    }
+    $lines += "plan = $([regex]::Match((powercfg /getactivescheme), '[0-9a-f-]{36}').Value)"
+    foreach ($plan in $balanced, $high) { $lines += "usb = $([regex]::Match(((powercfg /qh $plan $usb[0] $usb[1]) -join ' '), 'AC Power Setting Index: (0x[0-9a-f]+)').Groups[1].Value)" }
+    $lines += "fortnite = $((Get-FileHash $cfg).Hash)"
+    $lines -join "`n"
 }
-function Start-App($verb) {
-    $p = Start-Process $exe $verb -PassThru -Wait
-    Write-Host (Get-Content "$env:LOCALAPPDATA\WyTWEAKS\report.txt" -Raw)
+function Has($state, [string[]]$lines) { @($lines | Where-Object { ($state -split "`n") -notcontains $_ }).Count -eq 0 }
+function Start-App($verb, $file = $exe) {
+    $p = Start-Process $file $verb -PassThru -Wait
+    Write-Host (Get-Content "$data\report.txt" -Raw)
     $p.ExitCode
 }
 $before = Get-State
@@ -58,53 +70,80 @@ Check '--status changes nothing' ((Start-App '--status') -eq 0 -and (Get-State) 
 Check '--apply reports success' ((Start-App '--apply') -eq 0)
 $on = Get-State
 $on
-Check 'game mode, recording, sticky keys, mouse' ($on -match 'game mode 1\n' -and $on -match 'recording 0\n' -and $on -match 'sticky 506\n' -and $on -match 'mouse 0 0 0\n')
-Check 'windowed games on, Auto HDR choice kept' ($on -match 'SwapEffectUpgradeEnable=1;AutoHDREnable=0;')
-Check 'high performance plan' ($on -match '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c')
-Check 'fortnite is fullscreen, vsync off, reflex on' (@(Select-String $cfg -Pattern '^(FullscreenMode=0|bUseVSync=False|LatencyTweak2=1)\s*$').Count -eq 3)
+Check 'games: Game Mode, recording, windowed games' (Has $on 'GameBar\AutoGameModeEnabled = 1', 'GameDVR\HistoricalCaptureEnabled = 0', 'UserGpuPreferences\DirectXUserGlobalSettings = SwapEffectUpgradeEnable=1;AutoHDREnable=0;')
+Check 'mouse and keyboard' (Has $on 'Mouse\MouseSpeed = 0', 'Mouse\MouseThreshold1 = 0', 'Mouse\MouseThreshold2 = 0', 'StickyKeys\Flags = 506', 'Keyboard Response\Flags = 122', 'ToggleKeys\Flags = 58')
+Check 'Windows looks and ads' (Has $on 'Personalize\EnableTransparency = 0', 'WindowMetrics\MinAnimate = 0', 'Advanced\TaskbarAnimations = 0', 'ContentDeliveryManager\SilentInstalledAppsEnabled = 0', 'ContentDeliveryManager\SoftLandingEnabled = 0')
+Check 'power plan, and USB only in the plan that is used' (Has $on "plan = $high", 'usb = 0x00000001', 'usb = 0x00000000')
+Check 'optional things stay off' (Has $on 'PushNotifications\ToastEnabled = (none)', 'Run\TestApp = (none)')
+Check 'fortnite: fullscreen, no vsync, no limit, low shadows' (@(Select-String $cfg -Pattern '^(FullscreenMode=0|bUseVSync=False|FrameRateLimit=0.000000|sg.ShadowQuality=0)\s*$').Count -eq 4)
 Check '--undo reports success' ((Start-App '--undo') -eq 0)
 Check 'everything is exactly as before' ((Get-State) -eq $before)
 
-'== 3. The window, clicked like a person would'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
-$ae = [Windows.Automation.AutomationElement]
+'== 3. Someone who already uses version 1.0'
+Invoke-WebRequest https://github.com/WyNRGY/WyTWEAKS/releases/download/v1.0.0/WyTWEAKS.zip -OutFile "$out\v1.zip" -UseBasicParsing
+Expand-Archive "$out\v1.zip" "$out\v1" -Force
+Check '1.0 applies its tweaks' ((Start-App '--apply' "$out\v1\WyTWEAKS\WyTWEAKS.exe") -eq 0 -and (Get-State) -ne $before)
+Check 'the new version adds its own on top' ((Start-App '--apply') -eq 0)
+Check 'undo in the new version also undoes 1.0' ((Start-App '--undo') -eq 0 -and (Get-State) -eq $before)
+Remove-Item "$out\v1", "$out\v1.zip" -Recurse
+
+'== 4. The window, clicked like a person would'
 $p = Start-Process $exe -PassThru
-$win = $null
-for ($i = 0; $i -lt 60 -and -not $win; $i++) {
-    Start-Sleep -Milliseconds 500; $p.Refresh()
-    if ($p.HasExited) { throw "The app closed by itself, exit code $($p.ExitCode)" }
-    if ($p.MainWindowHandle -ne 0) { $win = $ae::FromHandle($p.MainWindowHandle) }
-}
+$script:win = Get-Window $p
 Check 'the window opens' ($null -ne $win)
-function Find-Control($name) {
-    $win.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition($ae::NameProperty, $name)))
-}
-function Push-Button($name) {
-    (Find-Control $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 2
-}
-function Save-Screen($file) {
-    $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $b = New-Object Drawing.Bitmap $s.Width, $s.Height
-    $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $g.Dispose()
-    $b.Save("$out\$file"); $b.Dispose()
-}
-Start-Sleep 6
-Save-Screen 'window-start.png'
+Start-Sleep 4
+Save-Screen "$out\window-start.png"
 $screen = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $r = $win.Current.BoundingRectangle
 "screen $($screen.Width)x$($screen.Height), window $([int]$r.Width)x$([int]$r.Height)"
-$a = (Find-Control 'Apply selected').Current.BoundingRectangle
+$a = (Find-Control 'ApplyButton').Current.BoundingRectangle
 Check 'the Apply button is on the screen' ($a.Bottom -le $screen.Bottom -and $a.Right -le $screen.Right)
-Push-Button 'Apply selected'
-Save-Screen 'window-applied.png'
+Push-Button 'ApplyButton'
 Check 'Apply gives the same result as --apply' ((Get-State) -eq $on)
+Save-Screen "$out\window-applied.png"
+Open-Page 'WindowsTab'
 Push-Button 'Undo Mouse acceleration off'
-Check 'a single Undo only touches its own tweak' ((Get-State) -match 'mouse 1 6 10\n' -and (Get-State) -match 'sticky 506\n')
-Push-Button 'Undo everything'
+Check 'a single Undo only touches its own tweak' (Has (Get-State) 'Mouse\MouseSpeed = 1', 'Mouse\MouseThreshold2 = 10', 'StickyKeys\Flags = 506')
+Open-Page 'StartupTab'
+Switch-Box 'TestApp'
+Push-Button 'ApplyButton'
+Check 'a startup app can be stopped' (Has (Get-State) 'Run\TestApp = byte 3')
+Save-Screen "$out\window-startup.png"
+Push-Button 'UndoButton'
 Check 'Undo everything puts it all back' ((Get-State) -eq $before)
-Save-Screen 'window-undone.png'
+Open-Page 'PcTab'
+Save-Screen "$out\window-pc.png"
+Open-Page 'GuidesTab'
+$ram = Find-Control 'Run your RAM at full speed'
+$ram.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep 1
+Check 'the steps open inside the app' ($null -ne (Find-Control 'Pick Profile 1'))
+Save-Screen "$out\window-guide.png"
+
+'== 5. The desktop icon'
+Push-Button 'DesktopButton'
 [void]$p.CloseMainWindow()
 Check 'the window closes normally' ($p.WaitForExit(10000) -and $p.ExitCode -eq 0)
+$link = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'WyTWEAKS.lnk'
+Check 'the icon is on the desktop' (Test-Path $link)
+Check 'it points to the app''s own copy' ((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -eq "$data\WyTWEAKS.exe" -and (Get-FileHash "$data\WyTWEAKS.exe").Hash -eq (Get-FileHash $exe).Hash)
+(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3
+Save-Screen "$out\desktop.png"
+Start-Process $link
+$p = Wait-Until 20 { Get-Process WyTWEAKS -ErrorAction SilentlyContinue | Select-Object -First 1 }
+$script:win = Get-Window $p
+Check 'opening the icon starts the app' ($p.Path -eq "$data\WyTWEAKS.exe")
+[void]$p.CloseMainWindow(); [void]$p.WaitForExit(10000)
 
-Remove-Item "$out\Tests.exe"
+'== 6. An older version updates itself'
+$version = (Get-Item $exe).VersionInfo.FileVersion -replace '\.0$'
+$sha = (Get-FileHash $exe).Hash.ToLower()
+[IO.File]::WriteAllText("$root\update.txt", "$version`n$sha`n")
+$site = "$out\site"
+New-Item -ItemType Directory -Force "$site\latest\download", "$site\download\v$version" | Out-Null
+Copy-Item "$root\update.txt" "$site\latest\download"
+Copy-Item $exe "$site\download\v$version"
+$web = Start-Process python '-m', 'http.server', '8123', '--bind', '127.0.0.1', '--directory', $site -PassThru -WindowStyle Hidden
+try { Start-Sleep 3; & "$PSScriptRoot\update.ps1" -Site 'http://127.0.0.1:8123/' -Want $sha }
+finally { Stop-Process $web -ErrorAction SilentlyContinue; Remove-Item $site -Recurse -ErrorAction SilentlyContinue }
+
 if ($script:bad) { throw "$script:bad check(s) failed" }
 'ALL PASSED'

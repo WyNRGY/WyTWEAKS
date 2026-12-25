@@ -3,6 +3,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -35,6 +39,8 @@ static class Tests
         File.Copy(real, cfg);
         Places.RegistryPrefix = Root; Places.LiveSystem = false;
         Places.DataDir = Path.Combine(dir, "data"); Places.FortniteConfig = cfg;
+        Places.Desktop = dir; Places.StartupFolder = Path.Combine(dir, "startup");
+        Checkup.Gpus = new List<string> { "NVIDIA GeForce RTX 4070" };
         byte[] before = File.ReadAllBytes(cfg);
 
         const string dx = @"Software\Microsoft\DirectX\UserGpuPreferences", mouse = @"Control Panel\Mouse",
@@ -43,10 +49,29 @@ static class Tests
         Put(mouse, "MouseSpeed", "1"); Put(mouse, "MouseThreshold1", "6");      // Threshold2 is missing on purpose
         Put(sticky, "Flags", "511"); Put(bar, "AutoGameModeEnabled", 0); Put(dvr, "HistoricalCaptureEnabled", 1);
 
+        const string run = @"Software\Microsoft\Windows\CurrentVersion\Run", approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\";
+        string notepad = Path.Combine(Environment.SystemDirectory, "notepad.exe");
+        Put(run, "Steam", "\"" + notepad + "\" -silent"); Put(run, "SomeAutoLaunch_1361BA3A076FE12E", notepad); Put(run, "Gone", @"C:\nope\gone.exe /x");
+        Put(approved + "Run", "Steam", new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+        Directory.CreateDirectory(Places.StartupFolder); File.WriteAllText(Path.Combine(Places.StartupFolder, "My tool.lnk"), ""); File.WriteAllText(Path.Combine(Places.StartupFolder, "desktop.ini"), "");
+
         Backup b = new Backup();
-        List<Tweak> t = Tweaks.All().Where(x => x.Id != "power" && (x.Id.StartsWith("fn-") || x.WhyNot() == null)).ToList();
-        Check("all seven tweaks can be used here", t.Count >= 7);
+        List<Tweak> all = Tweaks.All();
+        // These two change the real power plan, so they are tested with the real app instead.
+        List<Tweak> t = all.Where(x => x.Id != "power" && x.Id != "usb" && (x.Id.StartsWith("fn-") || x.WhyNot() == null)).ToList();
+        foreach (string g in new[] { Groups.Fortnite, Groups.Windows, Groups.Startup }) Console.WriteLine("  " + g + ": " + t.Count(x => x.Group == g) + " usable here");
+        Check("every tweak has its own id, a title and a description", all.Select(x => x.Id).Distinct().Count() == all.Count && all.All(x => x.Title.Length > 0 && x.Detail.Length > 0 && x.Group != null));
+        Check("all eight Fortnite tweaks work with this file", t.Count(x => x.Id.StartsWith("fn-") && x.WhyNot() == null) == 8);
+        Check("startup apps are found, with readable names", t.Count(x => x.Group == Groups.Startup) == 4 && t.Any(x => x.Title == "Steam") && t.Any(x => x.Title == "My tool") && !t.Any(x => x.Title.Contains("1361BA")));
+        Check("startup apps are never picked for you", t.Where(x => x.Group == Groups.Startup).All(x => !x.Recommended));
+        foreach (Tweak x in t.Where(x => x.IsOn())) Console.WriteLine("  on: " + x.Id);
         Check("nothing is on at the start", t.All(x => !x.IsOn()));
+        Shot(Path.Combine(dir, "1-fortnite.png"), 1080, 780, w => { });
+        Shot(Path.Combine(dir, "2-windows.png"), 1080, 780, w => w.Show("Windows"));
+        Shot(Path.Combine(dir, "3-startup.png"), 1080, 780, w => w.Show("Startup"));
+        Shot(Path.Combine(dir, "4-pc.png"), 1080, 780, w => w.Show("Pc"));
+        Shot(Path.Combine(dir, "5-guide.png"), 1080, 780, w => w.OpenGuide("ram"));
+        Shot(Path.Combine(dir, "6-left-alone.png"), 1080, 780, w => w.OpenGuide("left-alone"));
         List<Outcome> r = Runner.Apply(t, b);
         foreach (Outcome o in r.Where(o => o.Error != null)) Console.WriteLine("  " + o.Tweak.Id + ": " + o.Error);
         Check("every tweak applies", r.Count == t.Count && r.All(o => o.Error == null) && t.All(x => x.IsOn()));
@@ -57,7 +82,12 @@ static class Tests
         const string m = "/Script/FortniteGame.FortGameUserSettings";
         DisplayMode screen = Native.CurrentMode();
         Check("window became fullscreen at " + screen.Width + "x" + screen.Height, screen.Width > 0 && ini.Get(m, "FullscreenMode") == "0" && ini.Get(m, "ResolutionSizeX") == screen.Width.ToString() && ini.Get(m, "ResolutionSizeY") == screen.Height.ToString());
-        Check("grass off, view distance and textures kept", ini.Get(m, "bShowGrass") == "False" && ini.Get("ScalabilityGroups", "sg.ViewDistanceQuality") == "2" && ini.Get("ScalabilityGroups", "sg.TextureQuality") == "1");
+        Check("Reflex on + Boost, no FPS limit, counter on", ini.Get(m, "LatencyTweak2") == "2" && ini.Get(m, "bEnableDLSSFrameGeneration") == "False" && ini.Get(m, "FrameRateLimit") == "0.000000" && ini.Get(m, "bShowFPS") == "True");
+        Check("low graphics, foliage left alone", ini.Get(m, "bShowGrass") == "False" && ini.Get("ScalabilityGroups", "sg.ShadowQuality") == "0" && ini.Get("ScalabilityGroups", "sg.TextureQuality") == "0" && ini.Get("ScalabilityGroups", "sg.FoliageQuality") == "2");
+        byte[] steam = (byte[])Get(approved + "Run", "Steam");
+        Check("stopped startup apps look like Task Manager did it", steam.Length == 12 && steam[0] == 3 && Get(approved + "StartupFolder", "My tool.lnk") != null);
+        Shot(Path.Combine(dir, "7-after-fortnite.png"), 1080, 780, w => { });
+        Shot(Path.Combine(dir, "8-after-windows.png"), 1080, 780, w => w.Show("Windows"));
         string[] x1 = File.ReadAllLines(cfg), x0 = File.ReadAllLines(real);
         int diff = x0.Zip(x1, (p, q) => p == q ? 0 : 1).Sum();
         Check("no lines added or removed; changed lines: " + diff, x0.Length == x1.Length);
@@ -69,8 +99,20 @@ static class Tests
         Check("Fortnite config is byte for byte the original", File.ReadAllBytes(cfg).SequenceEqual(before));
         Check("registry is back", (string)Get(mouse, "MouseSpeed") == "1" && (string)Get(mouse, "MouseThreshold1") == "6" && Get(mouse, "MouseThreshold2") == null
             && (string)Get(sticky, "Flags") == "511" && (int)Get(bar, "AutoGameModeEnabled") == 0 && (int)Get(dvr, "HistoricalCaptureEnabled") == 1
-            && (string)Get(dx, "DirectXUserGlobalSettings") == "SwapEffectUpgradeEnable=0;AutoHDREnable=0;");
+            && (string)Get(dx, "DirectXUserGlobalSettings") == "SwapEffectUpgradeEnable=0;AutoHDREnable=0;"
+            && ((byte[])Get(approved + "Run", "Steam"))[0] == 2 && Get(approved + "Run", "Gone") == null);
         Check("backup is empty after undo", t.All(x => !new Backup().Has(x.Id)));
+
+        // Version 1.0 switched Reflex on as part of the fullscreen tweak. Undo has to end at the value from before 1.0.
+        ini = new Ini(cfg); ini.Set(m, "LatencyTweak2", "1"); ini.Save();
+        Backup old = new Backup(); old.Remember("fn-fullscreen", m + "|LatencyTweak2", "0"); old.Save();
+        Runner.Apply(t.Where(x => x.Id == "fn-reflex"), new Backup());
+        Runner.Undo(t, new Backup());
+        Check("undo reaches past version 1.0", new Ini(cfg).Get(m, "LatencyTweak2") == "0");
+
+        Checkup.Gpus = new List<string> { "AMD Radeon RX 7600" };
+        Check("no Reflex tweak without an NVIDIA card", t.First(x => x.Id == "fn-reflex").WhyNot() != null);
+        Checkup.Gpus = new List<string> { "NVIDIA GeForce RTX 4070" };
 
         // Stretched fullscreen resolutions stay; read-only configs work and stay read-only.
         ini = new Ini(cfg);
@@ -89,7 +131,7 @@ static class Tests
 
         File.Move(cfg, cfg + ".gone");
         Check("PC without Fortnite: tweaks say why, no crash", t.Where(x => x.Id.StartsWith("fn-")).All(x => x.WhyNot() != null) && Checkup.Run().Count > 0);
-        Shot(Path.Combine(dir, "no-fortnite.png"), 820, 560);
+        Shot(Path.Combine(dir, "9-no-fortnite-small.png"), 880, 600, w => { });
         File.Move(cfg + ".gone", cfg);
 
         Check("RAM: 5200 kit at 3600 is flagged", !Checkup.JudgeRam(3600, 34, "UD5-5200", 4).Good);
@@ -97,18 +139,67 @@ static class Tests
         Check("RAM: DDR4 3200 kit at 2133 is flagged", !Checkup.JudgeRam(2133, 26, "CMK16GX4M2B3200C16", 2).Good);
         Check("RAM: soldered laptop memory is skipped", Checkup.JudgeRam(6400, 35, "X", 4) == null);
 
-        Shot(Path.Combine(dir, "before.png"), 1000, 780);
-        Runner.Apply(t, new Backup());
-        Shot(Path.Combine(dir, "after.png"), 1000, 780);
+        Check("driver from last year is flagged, last month's isn't", !Checkup.JudgeDriver(new DateTime(2025, 3, 1), new DateTime(2026, 1, 1)).Good && Checkup.JudgeDriver(new DateTime(2025, 12, 1), new DateTime(2026, 1, 1)).Good);
+        List<string> ids = Guides.All().Select(g => g.Id).ToList();
+        Check("every Show me how button has its guide", new[] { "ram", "monitor", "internet", "rendering", "driver" }.All(ids.Contains));
+        Console.WriteLine("  this PC: " + Checkup.Specs());
+        Updates(dir);
         Registry.CurrentUser.DeleteSubKeyTree(Root.TrimEnd('\\'), false);
         Console.WriteLine(bad == 0 ? "ALL PASSED" : bad + " FAILED");
         return bad;
     }
 
-    static void Shot(string file, int w, int h)
+    // A pretend GitHub on this machine, so good and bad downloads can both be tried.
+    static void Updates(string dir)
+    {
+        const string site = "http://localhost:8124/";
+        byte[] good = Encoding.ASCII.GetBytes("new version"), bad = Encoding.ASCII.GetBytes("something else");
+        string sha; using (SHA256 h = SHA256.Create()) sha = BitConverter.ToString(h.ComputeHash(good)).Replace("-", "").ToLowerInvariant();
+        byte[] sent = bad;
+        HttpListener web = new HttpListener(); web.Prefixes.Add(site); web.Start();
+        Thread server = new Thread(() =>
+        {
+            try
+            {
+                while (true)
+                {
+                    HttpListenerContext c = web.GetContext();
+                    byte[] a = c.Request.Url.AbsolutePath == "/latest/download/update.txt" ? Encoding.ASCII.GetBytes("2.0.0\n" + sha + "\n")
+                             : c.Request.Url.AbsolutePath == "/download/v2.0.0/WyTWEAKS.exe" ? sent : null;
+                    if (a == null) c.Response.StatusCode = 404; else c.Response.OutputStream.Write(a, 0, a.Length);
+                    c.Response.Close();
+                }
+            }
+            catch (HttpListenerException) { }
+            catch (ObjectDisposedException) { }
+        });
+        server.IsBackground = true; server.Start();
+
+        string exe = Path.Combine(dir, "App.exe"); File.WriteAllText(exe, "old version");
+        Release r = Updater.Newer(site, new Version(1, 1, 0));
+        Check("a newer version is offered", r != null && r.Version == new Version(2, 0, 0) && r.Sha256 == sha);
+        Check("the same or an older version is not", Updater.Newer(site, new Version(2, 0, 0)) == null && Updater.Newer(site, new Version(2, 0, 1)) == null);
+        string error = null;
+        try { Updater.Install(r, site, exe); } catch (Exception e) { error = e.Message; }
+        Check("a wrong download is refused and nothing changes", error != null && File.ReadAllText(exe) == "old version" && !File.Exists(exe + ".old") && !File.Exists(exe + ".new"));
+        sent = good;
+        Updater.Install(r, site, exe);
+        Check("a right download replaces the app", File.ReadAllText(exe) == "new version" && File.Exists(exe + ".old"));
+        Check("the old version is cleaned up", Updater.CleanUp(exe) && !File.Exists(exe + ".old") && !Updater.CleanUp(exe));
+        web.Close();
+        foreach (string junk in new[] { "", "hello", "1.2\n" + sha, "1.2.3\n" + sha.Substring(1), "../../x\n" + sha })
+        {
+            bool refused = false;
+            try { Updater.Parse(junk); } catch (InvalidDataException) { refused = true; }
+            if (!refused) Check("junk is refused: " + junk, false);
+        }
+    }
+
+    static void Shot(string file, int w, int h, Action<Ui> prepare)
     {
         Ui ui = new Ui();
         ui.ShowFindings(Checkup.Run());
+        prepare(ui);
         Window win = ui.Window;
         FrameworkElement c = (FrameworkElement)win.Content;
         win.Content = null;
