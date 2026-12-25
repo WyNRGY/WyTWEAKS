@@ -308,18 +308,28 @@ namespace WyTweaks
             return -1;
         }
 
-        public bool HasSection(string section)
+        int FindSection(string section)
         {
-            return lines.Any(l => string.Equals(Header(l), section, StringComparison.OrdinalIgnoreCase));
+            return lines.FindIndex(l => string.Equals(Header(l), section, StringComparison.OrdinalIgnoreCase));
         }
 
-        /// <summary>Adds a line that isn't there yet, with its section when that is missing too.</summary>
-        public void Add(string section, string key, string value)
+        public bool HasSection(string section) { return FindSection(section) >= 0; }
+
+        void InsertAfter(int i, string text)
         {
             string end = lines[0].EndsWith("\r", StringComparison.Ordinal) ? "\r" : "";
-            if (!HasSection(section)) lines.InsertRange(0, new[] { "[" + section + "]" + end, end });
-            int at = lines.FindIndex(l => string.Equals(Header(l), section, StringComparison.OrdinalIgnoreCase));
-            lines.Insert(at + 1, key + "=" + value + end);
+            if (i == lines.Count - 1) { lines[i] += end; lines.Add(text); }    // the file didn't end with a new line, and still won't
+            else lines.Insert(i + 1, text + end);
+        }
+
+        /// <summary>
+        /// Adds a line that isn't there yet. A missing section goes to the end of the file,
+        /// because Unreal's own first line (;METADATA=...) has to stay first.
+        /// </summary>
+        public void Add(string section, string key, string value)
+        {
+            if (!HasSection(section)) InsertAfter(lines[lines.Count - 1] == "" ? lines.Count - 2 : lines.Count - 1, "[" + section + "]");
+            InsertAfter(FindSection(section), key + "=" + value);
         }
 
         /// <summary>The opposite of Add. The section only goes when nothing else is in it.</summary>
@@ -327,14 +337,15 @@ namespace WyTweaks
         {
             int i = Find(section, key);
             if (i >= 0) lines.RemoveAt(i);
-            if (!sectionToo) return;
-            int at = lines.FindIndex(l => string.Equals(Header(l), section, StringComparison.OrdinalIgnoreCase));
-            if (at < 0) return;
-            int next = at + 1;
-            while (next < lines.Count && lines[next].Trim() == "") next++;
-            if (next < lines.Count && Header(lines[next]) == null) return;
-            lines.RemoveAt(at);
-            if (at < lines.Count && lines[at].Trim() == "") lines.RemoveAt(at);
+            int at = FindSection(section);
+            if (sectionToo && at >= 0)
+            {
+                int next = at + 1;
+                while (next < lines.Count && lines[next].Trim() == "") next++;
+                if (next == lines.Count || Header(lines[next]) != null) lines.RemoveAt(at);
+            }
+            if (lines.Count == 0) lines.Add("");
+            lines[lines.Count - 1] = lines[lines.Count - 1].TrimEnd('\r');
         }
 
         public string Get(string section, string key)

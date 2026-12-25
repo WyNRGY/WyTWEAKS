@@ -193,6 +193,8 @@ static class Tests
             { "the whole section", latin.GetBytes(all.Remove(at, end - at)) },
             { "only the line", latin.GetBytes(all.Replace(line, "PreferredRHI=dx12")) },
             { "the section, in a UTF-16 file", Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("[A]\r\nk=1")).ToArray() },
+            { "the section, in a file without a last new line", latin.GetBytes("[A]\nk=1") },
+            { "the line, right at the end", latin.GetBytes("[A]\r\nk=1\r\n[" + section + "]") },
             { "everything", new byte[0] }
         };
         foreach (KeyValuePair<string, byte[]> f in files)
@@ -201,6 +203,7 @@ static class Tests
             bool off = perf.WhyNot() == null && !perf.IsOn();
             List<Outcome> r = Runner.Apply(new[] { perf }, new Backup());
             bool on = r[0].Error == null && new Ini(cfg).Get(section, key) == "es31";
+            if (f.Value.Length > 0) on &= File.ReadAllLines(cfg)[0].TrimEnd() == FirstLine(f.Value);
             Runner.Undo(new[] { perf }, new Backup());
             Check("missing " + f.Key + ": added, then gone without a trace", off && on && File.ReadAllBytes(cfg).SequenceEqual(f.Value));
         }
@@ -211,6 +214,11 @@ static class Tests
         Runner.Undo(new[] { perf }, new Backup());
         Check("what Fortnite wrote itself stays", File.ReadAllText(cfg) == "[A]\r\nk=2\r\n\r\n[" + section + "]\r\nPreferredRHI=dx12\r\n");
         File.WriteAllBytes(cfg, original);
+    }
+
+    static string FirstLine(byte[] file)
+    {
+        using (StreamReader s = new StreamReader(new MemoryStream(file))) return s.ReadLine().TrimEnd();
     }
 
     static void SaferThings(List<Tweak> t, Func<int> hz, Action<int> setHz, Func<string> scheduling)
