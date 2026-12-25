@@ -8,11 +8,15 @@ HOW TO USE IT
 3. "Undo everything" puts your old settings back.
 
 "Put it on my desktop" makes an icon for it.
+"Stretched resolution" is on the Fortnite page. Pick a size, then press Apply.
+Black bars? The link next to it shows how to fix that.
 "Potato mode" makes builds and graphics as simple as possible for more FPS.
 "Power and network" changes settings for the whole PC. Windows asks you once.
 "Your PC" shows what slows you down, with a button to fix it.
-RAM speed can only be changed in the BIOS. The app restarts into it and shows
-you the steps first.
+RAM speed and Resizable BAR can only be changed in the BIOS. The app restarts
+into it and shows you the steps first.
+Clearing the saved shaders is the only thing that can't be undone, so the app
+asks first. Games build new ones.
 New versions show up in the app. Press "Update now" to install them.
 
 

@@ -35,6 +35,7 @@ $watch = @(     # path, name, value before (null = not there)
     @('HKCU:\Control Panel\Desktop\WindowMetrics', 'MinAnimate', '1'), @("$cv\Explorer\Advanced", 'TaskbarAnimations', 1),
     @("$cv\ContentDeliveryManager", 'SilentInstalledAppsEnabled', 1), @("$cv\ContentDeliveryManager", 'SoftLandingEnabled', $null),
     @('HKCU:\Software\Microsoft\Multimedia\Audio', 'UserDuckingPreference', $null),
+    @("$cv\Explorer\Serialize", 'StartupDelayInMSec', $null), @("$cv\Explorer\Serialize", 'WaitForIdleState', $null),
     @("$cv\PushNotifications", 'ToastEnabled', $null), @("$cv\Explorer\StartupApproved\Run", 'TestApp', $null)
 )
 foreach ($w in $watch) {
@@ -60,6 +61,8 @@ $deep = [ordered]@{
     'throttle' = 'SYSTEM\CurrentControlSet\Control\Power\PowerThrottling', 'PowerThrottlingOff', 1
     'faststart' = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power', 'HiberbootEnabled', 0
     'widgets' = 'SOFTWARE\Policies\Microsoft\Dsh', 'AllowNewsAndInterests', 0
+    'store-behind' = 'SOFTWARE\Policies\Microsoft\Windows\AppPrivacy', 'LetAppsRunInBackground', 2
+    'diagnostics' = 'SOFTWARE\Policies\Microsoft\Windows\DataCollection', 'AllowTelemetry', 1
     'edge-boost' = 'SOFTWARE\Policies\Microsoft\Edge', 'StartupBoostEnabled', 0
     'edge-behind' = 'SOFTWARE\Policies\Microsoft\Edge', 'BackgroundModeEnabled', 0
 }
@@ -95,7 +98,7 @@ Check 'Windows looks and ads' (Has $on 'Personalize\EnableTransparency = 0', 'Wi
 Check 'power plan, and USB and PCIe only in the plan that is used' (Has $on "plan = $high", 'usb = 0x00000001', 'usb = 0x00000000', 'pcie = 0x00000001', 'pcie = 0x00000000')
 Check 'calls leave the game volume alone' (Has $on 'Audio\UserDuckingPreference = 3')
 Check 'nothing that needs permission changed' ((($on -split "`n") -match ', key ' -join '|') -eq (($before -split "`n") -match ', key ' -join '|'))
-Check 'optional things stay off' (Has $on 'PushNotifications\ToastEnabled = (none)', 'Run\TestApp = (none)')
+Check 'optional things stay off' (Has $on 'PushNotifications\ToastEnabled = (none)', 'Run\TestApp = (none)', 'Serialize\StartupDelayInMSec = (none)')
 Check 'fortnite: fullscreen, no vsync, no limit, low shadows, Performance mode' (@(Select-String $cfg -Pattern '^(FullscreenMode=0|bUseVSync=False|FrameRateLimit=0.000000|sg.ShadowQuality=0|PreferredFeatureLevel=es31)\s*$').Count -eq 5)
 Check '--undo reports success' ((Start-App '--undo') -eq 0)
 Check 'everything is exactly as before' ((Get-State) -eq $before)
@@ -120,7 +123,7 @@ if ($card) {
 } else { 'No network card here has these settings.' }
 
 '== 3. Someone who already uses an older version'
-foreach ($v in '1.0.0', '1.2.0') {
+foreach ($v in '1.0.0', '1.2.0', '1.3.0') {
     Invoke-WebRequest "https://github.com/WyNRGY/WyTWEAKS/releases/download/v$v/WyTWEAKS.zip" -OutFile "$out\old.zip" -UseBasicParsing
     Expand-Archive "$out\old.zip" "$out\old" -Force
     Check "$v applies its tweaks" ((Start-App '--apply' "$out\old\WyTWEAKS\WyTWEAKS.exe") -eq 0 -and (Get-State) -ne $before)
@@ -130,6 +133,9 @@ foreach ($v in '1.0.0', '1.2.0') {
 }
 
 '== 4. The window, clicked like a person would'
+$shader = "$env:LOCALAPPDATA\NVIDIA\DXCache\test.nvph"; $keep = "$env:LOCALAPPDATA\NVIDIA\keep.txt"
+New-Item -ItemType Directory -Force (Split-Path $shader) | Out-Null
+[IO.File]::WriteAllBytes($shader, (New-Object byte[] 5MB)); 'mine' | Set-Content $keep
 $p = Start-Process $exe -PassThru
 $script:win = Get-Window $p
 Check 'the window opens' ($null -ne $win)
@@ -147,6 +153,18 @@ Save-Screen "$out\window-applied.png"
 Open-Page 'WindowsTab'
 Push-AndWait 'Undo Mouse acceleration off' 'Undid 1 tweak.'
 Check 'a single Undo only touches its own tweak' (Has (Get-State) 'Mouse\MouseSpeed = 1', 'Mouse\MouseThreshold2 = 10', 'StickyKeys\Flags = 506')
+Switch-Box 'Startup apps open right away'
+Push-AndWait 'ApplyButton' 'Applied 1 tweak.'
+Check 'startup apps open right away' (Has (Get-State) 'Serialize\StartupDelayInMSec = 0', 'Serialize\WaitForIdleState = 0')
+Open-Page 'FortniteTab'
+$stretch = Find-Control 'Stretched resolution'
+if ($stretch) {
+    Switch-Box 'Stretched resolution'
+    Push-AndWait 'ApplyButton' 'Applied 1 tweak.'
+    $x = [int][regex]::Match((Get-Content $cfg -Raw), '(?m)^ResolutionSizeX=(\d+)').Groups[1].Value; $y = [int][regex]::Match((Get-Content $cfg -Raw), '(?m)^ResolutionSizeY=(\d+)').Groups[1].Value
+    Check "a stretched resolution goes into Fortnite's settings ($x x $y)" ($x -ge 1024 -and $x / $y -lt 1.7 -and (Find-Control "Stretched resolution $x x $y"))
+    Save-Screen "$out\window-stretched.png"
+} else { 'This screen has no stretched resolution to offer.' }
 Open-Page 'StartupTab'
 Switch-Box 'TestApp'
 Push-AndWait 'ApplyButton' 'Applied'
@@ -178,6 +196,15 @@ Check 'then the check-up is happy' ($null -ne (Wait-Until 20 { Find-Control 'Per
 Save-Screen "$out\window-pc.png"
 Push-AndWait 'UndoButton' 'Undid'
 Check 'and it can be undone' ((Get-State) -eq $before)
+Check 'the saved shaders are on the page' ($null -ne (Wait-Until 20 { Find-Control 'Clear them' }))
+Push-Button 'Clear them'
+Check 'clearing asks first' ((Test-Shown 'AskNo') -and (Test-Path $shader))
+Save-Screen "$out\window-shaders.png"
+Push-Button 'AskNo'
+Check 'Not now keeps them' (Test-Path $shader)
+Push-Button 'Clear them'
+Push-AndWait 'AskYes' 'Cleared'
+Check 'the shaders are gone and nothing next to them is' (-not (Test-Path $shader) -and (Test-Path $keep) -and (Get-State) -eq $before)
 Open-Page 'GuidesTab'
 $ram = Find-Control 'Run your RAM at full speed'
 $ram.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); Start-Sleep 1

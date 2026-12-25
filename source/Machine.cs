@@ -25,6 +25,10 @@ namespace WyTweaks
         /// <summary>One of NVIDIA's settings for Fortnite. Null without an NVIDIA driver.</summary>
         public static Func<uint, string> ReadNvidia = Nvidia.Read;
         public static Action<Dictionary<uint, string>> WriteNvidia = Nvidia.Write;
+        /// <summary>Megabytes on the NVIDIA card, and how many of them the processor can reach at once. Null when unknown.</summary>
+        public static Func<int[]> CardMemory = Nvidia.Memory;
+        /// <summary>Resolutions of the main monitor that Fortnite can stretch.</summary>
+        public static Func<List<DisplayMode>> Stretched = Native.StretchedModes;
         public static Func<GpuScheduling> Scheduling = GpuScheduling.Read;
         public static Func<string, string> ReadSystem = SystemSettings.Read;
         /// <summary>Gets parts like "gpu=2". Windows asks for permission once for all of them.</summary>
@@ -67,6 +71,15 @@ namespace WyTweaks
     public sealed class NvidiaTweak : Tweak
     {
         public Dictionary<uint, string> Wanted;
+        public uint ChoiceFor;      // the setting that gets the chosen value, when there are choices
+
+        Dictionary<uint, string> Now()
+        {
+            if (Choices == null) return Wanted;
+            Dictionary<uint, string> now = new Dictionary<uint, string>(Wanted);
+            now[ChoiceFor] = Chosen;
+            return now;
+        }
 
         // Version 1.2 only knew the power setting and saved it as "value".
         static string Item(uint id) { return id == Nvidia.PowerMode ? "value" : id.ToString("X8"); }
@@ -75,12 +88,12 @@ namespace WyTweaks
         {
             return Checkup.HasNvidia() && Machine.ReadNvidia(Wanted.Keys.First()) != null ? null : "Needs an NVIDIA card";
         }
-        public override bool IsOn() { return Wanted.All(w => Machine.ReadNvidia(w.Key) == w.Value); }
+        public override bool IsOn() { return Now().All(w => Machine.ReadNvidia(w.Key) == w.Value); }
         public override void Apply(Backup b)
         {
             foreach (uint id in Wanted.Keys) b.Remember(Id, Item(id), Machine.ReadNvidia(id));
             b.Save();
-            Machine.WriteNvidia(Wanted);
+            Machine.WriteNvidia(Now());
         }
         public override void Undo(Backup b)
         {
@@ -125,6 +138,8 @@ namespace WyTweaks
                 case "widgets": return new Setting { Path = @"SOFTWARE\Policies\Microsoft\Dsh", Name = "AllowNewsAndInterests", Values = "0|1", OwnKey = true };
                 case "edge-boost": return new Setting { Path = @"SOFTWARE\Policies\Microsoft\Edge", Name = "StartupBoostEnabled", Values = "0|1", OwnKey = true };
                 case "edge-behind": return new Setting { Path = @"SOFTWARE\Policies\Microsoft\Edge", Name = "BackgroundModeEnabled", Values = "0|1", OwnKey = true };
+                case "store-behind": return new Setting { Path = @"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy", Name = "LetAppsRunInBackground", Values = "0|1|2", OwnKey = true };
+                case "diagnostics": return new Setting { Path = @"SOFTWARE\Policies\Microsoft\Windows\DataCollection", Name = "AllowTelemetry", Values = "0|1|2|3" };
                 case "faststart": return new Setting { Path = @"SYSTEM\CurrentControlSet\Control\Session Manager\Power", Name = "HiberbootEnabled", Values = "0|1" };
             }
             Match card = Regex.Match(id, @"^card-(\d{4})-([*A-Za-z]+)\z");
@@ -340,10 +355,11 @@ namespace WyTweaks
         static string Note { get { return Path.Combine(Places.DataDir, "ram-before.txt"); } }
         static int before = -1;
 
-        public static void Go(Action restart)
+        /// <param name="ram">True when the trip is for the RAM, so its speed gets compared afterwards.</param>
+        public static void Go(Action restart, bool ram)
         {
             Directory.CreateDirectory(Places.DataDir);
-            File.WriteAllText(Note, Checkup.RamSpeed().ToString());
+            if (ram) File.WriteAllText(Note, Checkup.RamSpeed().ToString());
             using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Places.RegistryPrefix + Once))
                 k.SetValue("WyTWEAKS", "\"" + Assembly.GetExecutingAssembly().Location + "\" " + Back);
             try { restart(); } catch { Cancel(); throw; }
@@ -438,7 +454,7 @@ namespace WyTweaks
     public static class Nvidia
     {
         public const uint PowerMode = 0x1057EB71, FilterQuality = 0x00CE2691, FilterSamples = 0x00E73211, FilterShortcut = 0x0084CD70,
-                          TextureBias = 0x00738E8F, TextureBiasAuto = 0x00638E8F, TextureBiasMode = 0x10D48A85;
+                          TextureBias = 0x00738E8F, TextureBiasAuto = 0x00638E8F, TextureBiasMode = 0x10D48A85, RefreshRate = 0x0064B541;
         const int NotInProfile = -160, NoProfile = -166;
         const int SettingSize = 12320, AppSize = 12296, Text = 4096;
         public const string None = "none";
@@ -472,7 +488,7 @@ namespace WyTweaks
             return b;
         }
 
-        static readonly uint[] Used = { PowerMode, FilterQuality, FilterSamples, FilterShortcut, TextureBias, TextureBiasAuto, TextureBiasMode };
+        static readonly uint[] Used = { PowerMode, FilterQuality, FilterSamples, FilterShortcut, TextureBias, TextureBiasAuto, TextureBiasMode, RefreshRate };
         static Dictionary<uint, string> known;
         static DateTime asked;
 
@@ -528,6 +544,29 @@ namespace WyTweaks
             known = null;
         }
 
+        /// <summary>Asks nvidia-smi, the small tool that comes with NVIDIA's driver.</summary>
+        public static int[] Memory()
+        {
+            string tool = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe");
+            if (!File.Exists(tool)) return null;
+            ProcessStartInfo s = new ProcessStartInfo(tool, "-q -d MEMORY");
+            s.UseShellExecute = false;
+            s.CreateNoWindow = s.RedirectStandardOutput = true;
+            using (Process p = Process.Start(s))
+            {
+                // Read while it runs: a tool that can't get rid of its text never ends.
+                System.Threading.Tasks.Task<string> text = p.StandardOutput.ReadToEndAsync();
+                if (!p.WaitForExit(8000)) { p.Kill(); return null; }
+                return ReadMemory(text.Result);
+            }
+        }
+
+        public static int[] ReadMemory(string text)
+        {
+            Match card = Regex.Match(text, @"FB Memory Usage\s+Total\s*:\s*(\d+) MiB"), bar = Regex.Match(text, @"BAR1 Memory Usage\s+Total\s*:\s*(\d+) MiB");
+            return card.Success && bar.Success ? new[] { int.Parse(card.Groups[1].Value), int.Parse(bar.Groups[1].Value) } : null;
+        }
+
         /// <summary>Opens Fortnite's profile. The work returns true when its changes should be saved.</summary>
         static void InProfile(Func<IntPtr, IntPtr, bool> work)
         {
@@ -543,6 +582,65 @@ namespace WyTweaks
                 if (work(session, profile)) Must(Function<WithSession>(0xFCBC7E14)(session));
             }
             finally { Function<WithSession>(0xDAD9CFF8)(session); }
+        }
+    }
+
+    // ------------------------------------------------------------------ saved shaders
+
+    /// <summary>
+    /// Shaders that graphics drivers and Windows already built and keep on the disk. Games build
+    /// new ones, so deleting them loses nothing but time. Only these folders are touched.
+    /// </summary>
+    public static class Shaders
+    {
+        static IEnumerable<DirectoryInfo> Folders()
+        {
+            string[] local = { @"NVIDIA\DXCache", @"NVIDIA\PerDriverVersion\DXCache", @"AMD\DxCache", @"AMD\DxcCache", "D3DSCache" },
+                     low = { @"NVIDIA\PerDriverVersion\DXCache", @"AMD\DxCache", @"AMD\DxcCache", @"Intel\ShaderCache" };
+            return local.Select(f => Path.Combine(Places.LocalData, f)).Concat(low.Select(f => Path.Combine(Places.LocalLow, f))).Select(f => new DirectoryInfo(f));
+        }
+
+        static bool IsLink(FileSystemInfo i) { return (i.Attributes & FileAttributes.ReparsePoint) != 0; }
+
+        static IEnumerable<FileInfo> Files(DirectoryInfo d)
+        {
+            // A link can point anywhere, so nothing behind one counts.
+            if (!d.Exists || IsLink(d)) yield break;
+            FileSystemInfo[] inside;
+            try { inside = d.GetFileSystemInfos(); }
+            catch (IOException) { inside = new FileSystemInfo[0]; }
+            catch (UnauthorizedAccessException) { inside = new FileSystemInfo[0]; }
+            foreach (FileSystemInfo i in inside)
+            {
+                DirectoryInfo deeper = i as DirectoryInfo;
+                if (deeper != null) foreach (FileInfo f in Files(deeper)) yield return f;
+                else if (!IsLink(i)) yield return (FileInfo)i;
+            }
+        }
+
+        public static long Size() { return Folders().SelectMany(Files).Sum(f => f.Length); }
+
+        /// <summary>Deletes them and says how it went. Files that are in use stay.</summary>
+        public static string Clear()
+        {
+            Fortnite.MustBeClosed();
+            long gone = 0;
+            int stayed = 0;
+            foreach (FileInfo f in Folders().SelectMany(Files).ToList())
+            {
+                long size = f.Length;
+                try { f.Delete(); gone += size; }
+                catch (IOException) { stayed++; }
+                catch (UnauthorizedAccessException) { stayed++; }
+            }
+            return "Cleared " + Words(gone) + " of shaders." + (stayed == 0 ? "" : " Other apps are using " + stayed + (stayed == 1 ? " file, so it" : " files, so they") + " stayed.");
+        }
+
+        /// <summary>A size like "9.8 GB" or "120 MB".</summary>
+        public static string Words(long bytes)
+        {
+            double mb = bytes / 1048576.0;
+            return mb >= 1000 ? (mb / 1024).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB" : Math.Ceiling(mb) + " MB";
         }
     }
 

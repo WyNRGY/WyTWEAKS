@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="1.3.0.0" name="wynrgy.WyTWEAKS" type="win32"/>
+  <assemblyIdentity version="1.4.0.0" name="wynrgy.WyTWEAKS" type="win32"/>
   <!-- asInvoker: the app runs with your normal rights. Class Admin in Machine.cs asks for more, for two things only -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security>

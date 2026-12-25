@@ -75,6 +75,7 @@ namespace WyTweaks
             StringBuilder log = new StringBuilder("WyTWEAKS " + verb + " " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n");
             Backup b = new Backup();
             List<Tweak> all = Tweaks.All();
+            foreach (Tweak t in all) t.FindChosen();
             List<Outcome> did = new List<Outcome>();
             if (verb == "--apply") did = Runner.Apply(all.Where(t => t.WhyNot() == null && t.Recommended && !t.NeedsYou && !t.IsOn()), b);
             else if (verb == "--undo") did = Runner.Undo(all, b);
@@ -85,7 +86,7 @@ namespace WyTweaks
             foreach (Tweak t in all)
             {
                 string no = t.WhyNot();
-                log.AppendLine((no != null ? "n/a  " : t.IsOn() ? "on   " : "off  ") + t.Group + ": " + t.Title + (no != null ? " (" + no + ")" : b.Has(t.Id) ? " (set by WyTWEAKS)" : ""));
+                log.AppendLine((no != null ? "n/a  " : t.IsOn() ? "on   " : "off  ") + t.Group + ": " + t.Title + (t.Chosen == null || no != null ? "" : ", " + t.Chosen) + (no != null ? " (" + no + ")" : b.Has(t.Id) ? " (set by WyTWEAKS)" : ""));
             }
             log.AppendLine();
             foreach (Finding f in Checkup.Run()) log.AppendLine((f.Good ? "good " : "look ") + f.Title + ": " + f.Text);

@@ -34,6 +34,18 @@ namespace WyTweaks
                 Detail = "Fullscreen with VSync off, for the least input delay. A stretched resolution is kept",
                 Wanted = Fortnite.Fullscreen
             });
+            List<DisplayMode> narrow = Machine.Stretched();
+            FortniteTweak stretch = new FortniteTweak
+            {
+                Id = "fn-stretch", Title = "Stretched resolution", Extra = true,
+                Detail = "Fewer pixels, so more FPS, and players look wider. You see less to the sides. Only Fortnite changes, not your desktop",
+                Choices = narrow.Select(m => new Choice(m.Width + " x " + m.Height, m.Width + "x" + m.Height)).ToList(),
+                Chosen = Native.UsualStretch(narrow),
+                Blocker = () => narrow.Count > 0 ? null : "Your monitor doesn't offer one",
+                Guide = "stretched", GuideLabel = "Black bars?"
+            };
+            stretch.Wanted = ini => Fortnite.Resolution(stretch.Chosen);
+            all.Add(stretch);
             all.Add(new FortniteTweak
             {
                 Id = "fn-perf", Title = "Performance mode",
@@ -66,6 +78,12 @@ namespace WyTweaks
                 Id = "nvidia-filter", Group = Groups.Fortnite, Title = "Fast texture filtering",
                 Detail = "NVIDIA's High performance setting, only for Fortnite. Floors look a bit rougher from the side",
                 Wanted = new Dictionary<uint, string> { { Nvidia.FilterQuality, "20" }, { Nvidia.FilterSamples, "1" }, { Nvidia.FilterShortcut, "1" } }
+            });
+            all.Add(new NvidiaTweak
+            {
+                Id = "nvidia-hz", Group = Groups.Fortnite, Title = "Always the highest Hz",
+                Detail = "Fullscreen games can end up on 60 Hz, mostly with a stretched resolution. NVIDIA's driver then picks the highest instead",
+                Wanted = new Dictionary<uint, string> { { Nvidia.RefreshRate, "1" } }
             });
             all.Add(new FortniteTweak
             {
@@ -143,8 +161,11 @@ namespace WyTweaks
             all.Add(new NvidiaTweak
             {
                 Id = "potato-textures", Group = Groups.Potato, Title = "Melted textures", Extra = true,
-                Detail = "NVIDIA's driver smears walls and floors into flat colors. It doesn't work on every PC, and Epic never said if it's okay in tournaments",
-                Wanted = new Dictionary<uint, string> { { Nvidia.TextureBias, "24" }, { Nvidia.TextureBiasAuto, "0" }, { Nvidia.TextureBiasMode, "8" } }
+                Detail = "NVIDIA's driver smears walls and floors, up to flat colors. If the ground looks wrong, pick a lighter one. It doesn't work on every PC, and Epic never said if it's okay in tournaments",
+                Wanted = new Dictionary<uint, string> { { Nvidia.TextureBias, "24" }, { Nvidia.TextureBiasAuto, "0" }, { Nvidia.TextureBiasMode, "8" } },
+                // The driver counts in eighths, so 8 is one step down in detail.
+                ChoiceFor = Nvidia.TextureBias, Chosen = "24",
+                Choices = new List<Choice> { new Choice("Light", "8"), new Choice("Medium", "16"), new Choice("Strong", "24") }
             });
 
             // ---------------------------------------------------------- Windows
@@ -239,6 +260,11 @@ namespace WyTweaks
             keys.AfterChange = Native.ReloadKeyRepeat;
             all.Add(Optional(keys));
 
+            const string wait = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize";
+            all.Add(Optional(Reg("startupwait", Groups.Windows, "Startup apps open right away",
+                "Windows holds them back for a while after you sign in. For starting the PC, not for FPS",
+                Number(wait, "StartupDelayInMSec", 0, false), Number(wait, "WaitForIdleState", 0, false))));
+
             all.Add(Optional(Reg("xboxbutton", Groups.Windows, "Xbox button stays in the game",
                 "Pressing it on your controller no longer opens Game Bar",
                 Number(@"Software\Microsoft\GameBar", "UseNexusForGameBarEnabled", 0, false))));
@@ -328,6 +354,13 @@ namespace WyTweaks
             };
             yield return new SystemTweak
             {
+                Id = "store-behind", Title = "Store apps can't run in the background", Restart = true,
+                Detail = "Stops apps like Weather or WhatsApp from working while you play. Their messages can come late. Microsoft only promises this for Windows Pro, so on Home it may do nothing",
+                Blocker = () => Native.WindowsBuild() >= 22000 ? null : "Windows 10 has its own switch for this",
+                Settings = new[] { "store-behind" }, Value = "2"
+            };
+            yield return new SystemTweak
+            {
                 Id = "faststart", Title = "Real shutdown",
                 Detail = "Windows normally only half shuts down, so old problems come back the next day. Starting takes a few seconds longer",
                 Settings = new[] { "faststart" }, Value = "0"
@@ -350,6 +383,19 @@ namespace WyTweaks
                 Id = "card-wait", Title = "Network card doesn't collect packets", Restart = true,
                 Detail = "Each packet goes to Windows right away. Saves a tiny bit of delay and costs some processor time. Undo it if big downloads make the PC slow",
                 Settings = Machine.CableSettings(SystemSettings.CardWait), Value = "0"
+            };
+            yield return LessData();
+        }
+
+        /// <summary>1 is what Windows needs to stay safe and up to date. Company PCs can go down to 0, and that stays.</summary>
+        static Tweak LessData()
+        {
+            return new SystemTweak
+            {
+                Id = "diagnostics", Title = "Less data to Microsoft",
+                Detail = "Windows only sends what it needs to stay safe and up to date. For privacy, not for FPS",
+                Settings = new[] { "diagnostics" }, Value = "1",
+                On = () => { string now = Machine.ReadSystem("diagnostics"); return now == "0" || now == "1"; }
             };
         }
 

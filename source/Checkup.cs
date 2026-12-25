@@ -15,7 +15,7 @@ namespace WyTweaks
     {
         public string Title, Text;
         public string Guide;    // id of the guide that explains the fix, or "startup" for the Startup page
-        public string FixId, FixLabel;      // the tweak that fixes it, or "bios" to restart into the BIOS
+        public string FixId, FixLabel;      // the tweak that fixes it, "bios" or "bios-bar" to restart into the BIOS, or "shaders"
         public string OpenLabel, OpenWhat;  // a page or program that helps
         public List<string> Close = new List<string>();     // apps that can be closed from here
         public bool Good;
@@ -26,7 +26,7 @@ namespace WyTweaks
         public static List<Finding> Run()
         {
             List<Finding> list = new List<Finding>();
-            foreach (Func<Finding> check in new Func<Finding>[] { Ram, Sticks, Monitor, Network, Rendering, Driver, Disk, Background })
+            foreach (Func<Finding> check in new Func<Finding>[] { Ram, Sticks, Monitor, Network, Rendering, Driver, ResizableBar, SavedShaders, Disk, Background })
             {
                 // One check that a PC can't answer must not hide the others.
                 try { Finding f = check(); if (f != null) list.Add(f); }
@@ -172,6 +172,37 @@ namespace WyTweaks
             if ((today - made).TotalDays > 180)
                 return new Finding { Title = "Graphics driver", Text = "Yours is from " + when + ". A newer one can fix stutter and add FPS.", Guide = "driver", OpenLabel = Guides.DriverApp()[0], OpenWhat = Guides.DriverApp()[1] };
             return new Finding { Title = "Graphics driver", Good = true, Text = "From " + when + "." };
+        }
+
+        static Finding ResizableBar()
+        {
+            string card = Gpus.FirstOrDefault(n => n.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0);
+            return card == null || !Machine.HasUefi() ? null : JudgeBar(card, Machine.CardMemory(), Native.HasBattery());
+        }
+
+        /// <param name="mb">Memory on the card, and how much of it the processor can reach at once.</param>
+        public static Finding JudgeBar(string card, int[] mb, bool laptop)
+        {
+            // NVIDIA has it from the RTX 30 series on.
+            if (mb == null || !Regex.IsMatch(card, @"RTX [3-9]0\d0")) return null;
+            if (mb[1] >= mb[0] * 0.9) return new Finding { Title = "Resizable BAR", Good = true, Text = "On. The processor can reach all of the graphics card's memory at once." };
+            if (laptop) return null;    // up to the maker, there is no switch
+            return new Finding
+            {
+                Title = "Resizable BAR", Text = "Off. It gives some games a few more FPS. If your board has it, you turn it on in the BIOS.",
+                Guide = "bar", FixId = "bios-bar", FixLabel = "Restart into the BIOS"
+            };
+        }
+
+        static Finding SavedShaders()
+        {
+            long size = Shaders.Size();
+            if (size < 1 << 20) return null;
+            return new Finding
+            {
+                Title = "Saved shaders", Good = true, FixId = "shaders", FixLabel = "Clear them",
+                Text = Shaders.Words(size) + ". They help your games load. Only clear them when Fortnite keeps stuttering after an update."
+            };
         }
 
         static Finding Disk()

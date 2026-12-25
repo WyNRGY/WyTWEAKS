@@ -18,7 +18,9 @@ Tick what you want and press **Apply**. **Undo everything** puts your old settin
 | NVIDIA Reflex on + Boost | Also turns off frame generation. NVIDIA cards only |
 | Graphics card at full speed | NVIDIA's Prefer maximum performance, only for Fortnite |
 | Fast texture filtering | NVIDIA's High performance setting, only for Fortnite |
+| Always the highest Hz | NVIDIA's Preferred refresh rate, only for Fortnite |
 | No FPS limit | Unlimited |
+| Stretched resolution | Pick a size your monitor offers, like 1440 x 1080. Only Fortnite changes. Optional |
 | Short view distance, low textures, HDR and dynamic resolution off, FPS counter | Only if you want them |
 | Fast graphics card, fullscreen optimizations | Only shown when they can matter |
 
@@ -27,7 +29,7 @@ Tick what you want and press **Apply**. **Undo everything** puts your old settin
 | Potato builds | Performance mode with Meshes on Low, so builds and houses turn into simple blocks |
 | Potato graphics | Every graphics setting in the game on its lowest |
 | Fewer pixels | 3D resolution at 75% |
-| Melted textures | Texture LOD bias in NVIDIA's driver, only for Fortnite. Doesn't work on every PC, and Epic never said if it's okay in tournaments |
+| Melted textures | Light, Medium or Strong. Texture LOD bias in NVIDIA's driver, only for Fortnite. Doesn't work on every PC, and Epic never said if it's okay in tournaments |
 
 | Windows | What it changes |
 | --- | --- |
@@ -38,7 +40,7 @@ Tick what you want and press **Apply**. **Undo everything** puts your old settin
 | Faster windowed games | Windows 11's own option |
 | Calls don't turn the game down | Windows normally makes everything quieter during a voice call |
 | Transparency, animations, suggested apps and tips | Off |
-| Notifications, ad tracking, Xbox button and recording, menu delay, key repeat, End task on the taskbar | Only if you want them |
+| Notifications, ad tracking, Xbox button and recording, menu delay, key repeat, End task on the taskbar, startup apps that open right away | Only if you want them |
 
 | Power and network | What it changes |
 | --- | --- |
@@ -48,11 +50,15 @@ Tick what you want and press **Apply**. **Undo everything** puts your old settin
 | Network card stays awake | Energy-Efficient Ethernet and similar off. Asks for permission |
 | Network card doesn't collect packets | Interrupt moderation off. Optional, asks for permission |
 | No sharing updates with other PCs | Delivery Optimization off. Asks for permission |
+| Store apps can't run in the background | Windows 11. Microsoft only promises it for Windows Pro. Optional, asks for permission |
+| Less data to Microsoft | Only what Windows needs to stay safe and up to date. For privacy, not for FPS. Optional, asks for permission |
 | GPU scheduling, Edge only when you open it, widgets off, real shutdown, no power throttling, less reserved processor time | Optional, ask for permission |
 
-**Startup apps** lists what starts together with Windows, so you can stop it. **Your PC** checks RAM speed, monitor Hz, rendering mode, internet, graphics driver, disk space and background apps, with a button that fixes each one as far as an app can.
+**Startup apps** lists what starts together with Windows, so you can stop it. **Your PC** checks RAM speed, monitor Hz, rendering mode, internet, graphics driver, Resizable BAR, saved shaders, disk space and background apps, with a button that fixes each one as far as an app can.
 
-RAM speed is the one thing Windows can't switch: EXPO and XMP live in the BIOS. WyTWEAKS restarts straight into it, shows the steps first, and tells you afterwards if it worked.
+Clearing the saved shaders can help when Fortnite keeps stuttering after an update. It's the only thing without an undo, so the app asks first. Games build new ones.
+
+RAM speed and Resizable BAR are the two things Windows can't switch: they live in the BIOS. WyTWEAKS restarts straight into it, shows the steps first, and **Your PC** tells you afterwards if it worked.
 
 ## What it doesn't do
 

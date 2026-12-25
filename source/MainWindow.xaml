@@ -134,6 +134,26 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
 
+    <!-- One value out of a few, like a resolution -->
+    <Style x:Key="Choice" TargetType="RadioButton">
+      <Setter Property="Foreground" Value="#F5F7FF"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Padding" Value="14,6"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+        <Grid Background="Transparent">
+          <Border x:Name="B" Background="{StaticResource Raised}" BorderBrush="{StaticResource Raised}" BorderThickness="2" CornerRadius="4" RenderTransform="{StaticResource Slant}" RenderTransformOrigin="0.5,0.5"/>
+          <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="#6F7FC0"/></Trigger>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="B" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="#8C99CB"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+
     <Style x:Key="GuideHead" TargetType="ToggleButton">
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>

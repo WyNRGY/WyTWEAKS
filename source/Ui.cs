@@ -334,7 +334,7 @@ namespace WyTweaks
         {
             string no;
             bool on = false, ours = backup.Has(t.Id);
-            try { no = t.WhyNot(); if (no == null) on = t.IsOn(); }
+            try { no = t.WhyNot(); if (no == null) { t.FindChosen(); on = t.IsOn(); } }
             catch (Exception e) { no = e.Message; }
             // Tweaks for other Windows versions or other graphics cards would only be noise here.
             if (no != null && no != Fortnite.NotStartedYet && !ours) return null;
@@ -355,9 +355,7 @@ namespace WyTweaks
             pick.Unchecked += changed;
             picks[t] = pick;
 
-            bool app = t.Group == Groups.Startup;
-            string state = no ?? (on ? (ours ? (app ? "Stopped" : "On") : (app ? "Already off" : "Already on")) : (app ? "Starts" : "Off"));
-            TextBlock stateText = Text(state, 13, !(on && ours), false);
+            TextBlock stateText = Text(no ?? State(t, on, ours), 13, !(on && ours), false);
             stateText.TextAlignment = TextAlignment.Right;
             StackPanel side = new StackPanel { Margin = new Thickness(24, 1, 0, 0), MinWidth = 72, MaxWidth = 140 };
             side.Children.Add(stateText);
@@ -375,7 +373,53 @@ namespace WyTweaks
             Grid.SetColumn(side, 1);
             g.Children.Add(pick);
             g.Children.Add(side);
+            if (t.Choices != null && t.Choices.Count > 0)
+            {
+                g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                UIElement below = ChoiceRow(t, pick, stateText, no == null, ours);
+                Grid.SetRow(below, 1);
+                Grid.SetColumnSpan(below, 2);
+                g.Children.Add(below);
+            }
             return new Border { BorderBrush = Brush("Line"), BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0), Padding = new Thickness(0, 12, 0, 12), Child = g };
+        }
+
+        static string State(Tweak t, bool on, bool ours)
+        {
+            bool app = t.Group == Groups.Startup;
+            return on ? (ours ? (app ? "Stopped" : "On") : (app ? "Already off" : "Already on")) : (app ? "Starts" : "Off");
+        }
+
+        /// <summary>The values to choose from, below the text of a tweak. Choosing one also ticks the tweak.</summary>
+        UIElement ChoiceRow(Tweak t, CheckBox pick, TextBlock state, bool usable, bool ours)
+        {
+            WrapPanel row = new WrapPanel { Margin = new Thickness(44, 2, 0, 2) };
+            foreach (Choice c in t.Choices)
+            {
+                string value = c.Value;
+                RadioButton b = new RadioButton { Style = (Style)Window.FindResource("Choice"), GroupName = "choice-" + t.Id, Content = c.Label, IsEnabled = usable, Margin = new Thickness(0, 8, 10, 0) };
+                b.IsChecked = usable && value == t.Chosen;
+                AutomationProperties.SetName(b, t.Title + " " + c.Label);
+                b.Checked += delegate
+                {
+                    t.Chosen = value;
+                    bool on = false;
+                    try { on = t.IsOn(); } catch (Exception e) { Tell(e.Message, true); }
+                    pick.IsEnabled = !on;
+                    pick.IsChecked = true;
+                    state.Text = State(t, on, ours);
+                    UpdateApply();
+                };
+                row.Children.Add(b);
+            }
+            if (t.Guide != null)
+            {
+                Button help = new Button { Style = (Style)Window.FindResource("Link"), Content = t.GuideLabel, Margin = new Thickness(6, 8, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                help.Click += delegate { OpenGuide(t.Guide); };
+                row.Children.Add(help);
+            }
+            return row;
         }
 
         // -------------------------------------------------------------- your PC and guides
@@ -413,7 +457,9 @@ namespace WyTweaks
 
         IEnumerable<Button> Buttons(Finding f)
         {
-            if (f.FixId == "bios") yield return Do(f.FixLabel, AskBios);
+            if (f.FixId == "bios") yield return Do(f.FixLabel, () => AskBios(true));
+            if (f.FixId == "bios-bar") yield return Do(f.FixLabel, () => AskBios(false));
+            if (f.FixId == "shaders") yield return Do(f.FixLabel, AskShaders);
             Tweak fix = tweaks.FirstOrDefault(t => t.Id == f.FixId);
             if (fix != null) yield return Do(f.FixLabel, () => ApplyThese(new List<Tweak> { fix }));
             foreach (string app in f.Close) yield return CloseButton(app);
@@ -497,19 +543,44 @@ namespace WyTweaks
                 Text("Your monitor runs at " + Machine.Mode().Hz + " Hz now. If you don't answer, it goes back by itself.", 14, false, false));
         }
 
-        public void AskBios()
+        public void AskShaders()
+        {
+            long size = Shaders.Size();
+            if (size == 0) { Show("Pc"); Tell("There are no saved shaders to clear.", false); return; }
+            TextBlock what = Text("This deletes " + Shaders.Words(size) + " that Windows and your graphics driver saved, for all your games and not only for Fortnite. Nothing of yours gets lost, but it can't be undone.", 14, false, false);
+            what.Margin = new Thickness(0, 0, 0, 12);
+            Ask("Clear the saved shaders?", "Clear them", "Not now", 0, () =>
+            {
+                if (busy) return;
+                busy = true;
+                Show("Pc");     // the message is next to the Apply button, and the guides don't have that
+                UpdateApply();
+                undo.IsEnabled = false;
+                Tell("Clearing shaders", false);
+                InBackground(() => Shaders.Clear(), (said, error) =>
+                {
+                    busy = false;
+                    Refresh();
+                    Tell(error == null ? said : error.Message, error != null);
+                    CheckAgain();
+                });
+            }, () => { }, what, Text("Games build new ones, so the first matches stutter more. Do this when Fortnite keeps stuttering after an update.", 13, true, false));
+        }
+
+        /// <param name="ram">For the RAM profile, otherwise for Resizable BAR.</param>
+        public void AskBios(bool ram)
         {
             List<UIElement> body = new List<UIElement>();
             TextBlock first = Text("Your PC restarts right away, so save your work first. The app isn't there in the BIOS, so take a photo of these steps:", 14, false, false);
             first.Margin = new Thickness(0, 0, 0, 16);
             body.Add(first);
-            string[] steps = Guides.BiosSteps();
+            string[] steps = ram ? Guides.BiosSteps() : Guides.BarSteps();
             for (int i = 0; i < steps.Length; i++) body.Add(Step((i + 1).ToString(), steps[i]));
-            body.Add(Text("The first start can stay black for a few minutes. " + Guides.BitLocker, 13, true, false));
+            body.Add(Text((ram ? "The first start can stay black for a few minutes. " : "") + Guides.BitLocker, 13, true, false));
             Ask("Restart into the BIOS?", "Restart now", "Not now", 0, () =>
             {
                 Tell("Asking Windows to restart", false);
-                InBackground(() => { BiosTrip.Go(() => Admin.Ask(Admin.Bios, "")); return true; }, (ok, error) =>
+                InBackground(() => { BiosTrip.Go(() => Admin.Ask(Admin.Bios, ""), ram); return true; }, (ok, error) =>
                 {
                     if (error == null) return;
                     Show("Pc");     // the message is next to the Apply button, and the guides don't have that
@@ -537,7 +608,8 @@ namespace WyTweaks
                     note.Margin = new Thickness(0, 4, 0, 8);
                     body.Children.Add(note);
                 }
-                if (g.Bios) body.Children.Add(Lone(Do("Restart into the BIOS", AskBios)));
+                if (g.Bios || g.Bar) { bool ram = g.Bios; body.Children.Add(Lone(Do("Restart into the BIOS", () => AskBios(ram)))); }
+                if (g.Shaders) body.Children.Add(Lone(Do("Clear the saved shaders", AskShaders)));
                 if (g.ActionUri != null) { string open = g.ActionUri; body.Children.Add(Lone(Do(g.ActionLabel, () => Start(open)))); }
 
                 Expander e = new Expander { Style = (Style)Window.FindResource("Guide"), Header = head, Content = body };

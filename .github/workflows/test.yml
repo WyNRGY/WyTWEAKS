@@ -121,7 +121,7 @@ jobs:
       - name: Update the real older versions from GitHub
         shell: powershell
         run: |
-          foreach ($old in '1.1.0', '1.2.0') { ./tests/update.ps1 -Site 'https://github.com/WyNRGY/WyTWEAKS/releases/' -Want (Get-Content app/update.txt)[1] -From $old }
+          foreach ($old in '1.1.0', '1.2.0', '1.3.0') { ./tests/update.ps1 -Site 'https://github.com/WyNRGY/WyTWEAKS/releases/' -Want (Get-Content app/update.txt)[1] -From $old }
       - name: Take the release back
         if: failure()
         shell: bash

@@ -25,6 +25,9 @@ namespace WyTweaks
         public static string Desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         public static string StartupFolder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
         public static string FortniteConfig = Path.Combine(Local, @"FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini");
+        // Where drivers keep their shaders.
+        public static string LocalData = Local;
+        public static string LocalLow = Path.Combine(Path.GetDirectoryName(Local), "LocalLow");
     }
 
     // ------------------------------------------------------------------ backup
@@ -94,6 +97,13 @@ namespace WyTweaks
 
     // ------------------------------------------------------------------ tweaks
 
+    /// <summary>One of the values a tweak can set, like a resolution.</summary>
+    public sealed class Choice
+    {
+        public readonly string Label, Value;
+        public Choice(string label, string value) { Label = label; Value = value; }
+    }
+
     public abstract class Tweak
     {
         public string Id;
@@ -103,6 +113,26 @@ namespace WyTweaks
         public bool Extra;      // useful for some people, so not part of "recommended"
         public bool Restart;    // only counts after a restart
         public bool NeedsYou;   // someone has to look at the screen, so --apply leaves it out
+        public List<Choice> Choices;        // null for a tweak that is only on or off
+        public string Chosen;               // the value of the choice that counts now
+        public string Guide, GuideLabel;    // help for when it doesn't look right
+
+        /// <summary>Points at the choice this PC already uses, if there is one.</summary>
+        public void FindChosen()
+        {
+            if (Choices == null || WhyNot() != null) return;
+            string before = Chosen;
+            bool found = false;
+            try
+            {
+                foreach (Choice c in Choices)
+                {
+                    Chosen = c.Value;
+                    if (found = IsOn()) return;
+                }
+            }
+            finally { if (!found) Chosen = before; }
+        }
 
         public virtual bool Recommended { get { return !Extra; } }
         /// <summary>Null when the tweak can be used on this PC, otherwise a short reason.</summary>
@@ -485,6 +515,18 @@ namespace WyTweaks
             return e;
         }
 
+        /// <summary>Fullscreen at a size like "1440x1080".</summary>
+        public static List<IniEdit> Resolution(string size)
+        {
+            string[] s = size.Split('x');
+            return new List<IniEdit>
+            {
+                new IniEdit(Main, "FullscreenMode", "0"), new IniEdit(Main, "LastConfirmedFullscreenMode", "0"), new IniEdit(Main, "PreferredFullscreenMode", "0"),
+                new IniEdit(Main, "ResolutionSizeX", s[0]), new IniEdit(Main, "ResolutionSizeY", s[1]),
+                new IniEdit(Main, "LastUserConfirmedResolutionSizeX", s[0]), new IniEdit(Main, "LastUserConfirmedResolutionSizeY", s[1])
+            };
+        }
+
         /// <summary>es31 is what the game writes when you pick Performance as Rendering Mode.</summary>
         public static List<IniEdit> Performance(Ini ini)
         {
@@ -680,6 +722,41 @@ namespace WyTweaks
         }
 
         public static DisplayMode CurrentMode() { DisplayMode m; ReadMode(-1, out m); return m; }
+
+        /// <summary>Resolutions of the main monitor that Fortnite can stretch.</summary>
+        public static List<DisplayMode> StretchedModes()
+        {
+            List<DisplayMode> all = new List<DisplayMode>();
+            DisplayMode m;
+            for (int i = 0; ReadMode(i, out m); i++) all.Add(m);
+            return Narrow(all, CurrentMode());
+        }
+
+        /// <summary>
+        /// Up to six sizes that are narrower than the monitor, not much lower, and as fast as it is now.
+        /// Only sizes the monitor offers: with any other the game picks its own.
+        /// </summary>
+        public static List<DisplayMode> Narrow(List<DisplayMode> all, DisplayMode now)
+        {
+            if (all.Count == 0 || now.Height == 0) return new List<DisplayMode>();
+            Func<DisplayMode, double> shape = m => (double)m.Width / m.Height;
+            DisplayMode full = all.OrderByDescending(m => (long)m.Width * m.Height).First();
+            double wide = shape(full);
+            // The biggest size can be a made-up one from the driver (DSR). The desktop's own height counts,
+            // unless the desktop is stretched itself.
+            int height = Math.Abs(shape(now) - wide) < 0.05 ? now.Height : full.Height;
+            List<DisplayMode> fits = all.Where(m => m.Hz >= now.Hz - 2 && m.Width >= 1024 && m.Height <= height && shape(m) >= 1 && shape(m) < wide - 0.1)
+                .GroupBy(m => m.Width + "x" + m.Height).Select(g => g.OrderByDescending(m => m.Hz).First()).ToList();
+            List<DisplayMode> tall = fits.Where(m => m.Height * 4 >= height * 3).ToList();
+            if (tall.Count == 0) tall = fits.Where(m => m.Height >= 1080).ToList();     // 4K monitors
+            return tall.OrderByDescending(m => m.Width * m.Height).Take(6).OrderBy(m => m.Width).ThenBy(m => m.Height).ToList();
+        }
+
+        /// <summary>The one most people mean: full height and close to 4:3, like 1440x1080. Null without any.</summary>
+        public static string UsualStretch(List<DisplayMode> modes)
+        {
+            return modes.OrderByDescending(m => m.Height).ThenBy(m => Math.Abs((double)m.Width / m.Height - 4 / 3.0)).Select(m => m.Width + "x" + m.Height).FirstOrDefault();
+        }
 
         /// <summary>Highest refresh rate the main monitor offers at the resolution it uses now.</summary>
         public static int BestHz()
