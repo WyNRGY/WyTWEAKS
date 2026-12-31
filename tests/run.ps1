@@ -141,28 +141,17 @@ function Read-Marks($program = 'FortniteClient-Win64-Shipping.exe') {
     Remove-Item "$out\p.etl", "$out\p.pcapng" -ErrorAction SilentlyContinue
     (@($marks | Group-Object | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', ')
 }
-"marks without the tweak: $(Read-Marks)"
+Check "packets have no mark at first ($(Read-Marks))" ((Read-Marks) -match '^0 x\d+$')
 Check 'the priority rule is written' ((Start-Admin '--admin-set first=46 first-anywhere=1') -eq 0)
-"marks right after: $(Read-Marks)"
-New-NetQosPolicy -Name Active -PolicyStore ActiveStore -AppPathNameMatchCondition 'FortniteClient-Win64-Shipping.exe' -DSCPAction 46 -NetworkProfile All | Out-Null
-"marks with an active policy: $(Read-Marks)"
-Remove-NetQosPolicy -Name Active -PolicyStore ActiveStore -Confirm:$false
-"marks without it: $(Read-Marks)"
+# Windows reads the rules when it starts. This machine can't restart, but adding another rule makes Windows read all of them.
 New-NetQosPolicy -Name Wake -AppPathNameMatchCondition 'Nothing.exe' -DSCPAction 10 -NetworkProfile All | Out-Null
 Start-Sleep 3
-"our rule, after Windows read its rules again for another one: $(Read-Marks)"
-reg query HKLM\SOFTWARE\Policies\Microsoft\Windows\QoS /s
-gpupdate /target:computer /force | Out-Null
-Start-Sleep 3
-"and after a policy update: $(Read-Marks)"
-"another program: $(Read-Marks 'Other.exe')"
+$marks = Read-Marks
+Check "then every packet of the game is marked ($marks)" ($marks -match '^46 x\d+$')
+$marks = Read-Marks 'Other.exe'
+Check "and no packet of another program ($marks)" ($marks -match '^0 x\d+$')
 Remove-NetQosPolicy -Name Wake -Confirm:$false
-Start-Sleep 3
-"marks when the other one is gone: $(Read-Marks)"
-reg query HKLM\SOFTWARE\Policies\Microsoft\Windows\QoS /s
-reg query HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\QoS
-Check 'and taken out again' ((Start-Admin '--admin-set first=none first-anywhere=none') -eq 0)
-Compare-Object ($before -split "`n") ((Get-State) -split "`n") | Format-Table -AutoSize | Out-String
+Check 'the rule is taken out again without a trace' ((Start-Admin '--admin-set first=none first-anywhere=none') -eq 0 -and (Get-State) -eq $before)
 Remove-Item "$out\FortniteClient-Win64-Shipping.exe", "$out\Other.exe"
 
 $cards = Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | Where-Object PSChildName -Match '^\d{4}$'
