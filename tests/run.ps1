@@ -145,8 +145,8 @@ Check "packets have no mark at first ($(Read-Marks))" ((Read-Marks) -match '^0 x
 Check 'the priority rule is written' ((Start-Admin '--admin-set first=46 first-anywhere=1') -eq 0)
 # Windows reads the rules when it starts. This machine can't restart, but adding another rule makes Windows read all of them.
 New-NetQosPolicy -Name Wake -AppPathNameMatchCondition 'Nothing.exe' -DSCPAction 10 -NetworkProfile All | Out-Null
-Start-Sleep 3
-$marks = Read-Marks
+# The first rule also puts Windows' packet scheduler on the network card. No packets get through while that happens.
+$marks = Wait-Until 5 { $m = Read-Marks; if ($m) { $m } }
 Check "then every packet of the game is marked ($marks)" ($marks -match '^46 x\d+$')
 $marks = Read-Marks 'Other.exe'
 Check "and no packet of another program ($marks)" ($marks -match '^0 x\d+$')

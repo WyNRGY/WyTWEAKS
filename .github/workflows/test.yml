@@ -40,7 +40,7 @@ jobs:
           ./tests/run.ps1 -Parts app 6>&1 | Tee-Object out/log-app.txt
       - name: Pack it and scan it for viruses
         shell: powershell
-        run: ./tests/scan.ps1
+        run: ./tests/scan.ps1 6>&1 | Tee-Object out/log-scan.txt
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -48,6 +48,7 @@ jobs:
           path: |
             out/**/*.png
             out/log-app.txt
+            out/log-scan.txt
       - uses: actions/upload-artifact@v7
         with:
           name: app
