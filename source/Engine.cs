@@ -25,6 +25,7 @@ namespace WyTweaks
         public static string Desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         public static string StartupFolder = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
         public static string FortniteConfig = Path.Combine(Local, @"FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini");
+        public static string FortniteLog = Path.Combine(Local, @"FortniteGame\Saved\Logs\FortniteGame.log");
         // Where drivers keep their shaders.
         public static string LocalData = Local;
         public static string LocalLow = Path.Combine(Path.GetDirectoryName(Local), "LocalLow");
@@ -65,6 +66,10 @@ namespace WyTweaks
             Dictionary<string, string> d = Slot(id);
             if (!d.ContainsKey(item)) d[item] = value;
         }
+
+        /// <summary>For notes about a tweak. Unlike a saved value, the newest one wins.</summary>
+        public void Keep(string id, string item, string value) { Slot(id)[item] = value; }
+        public void Drop(string id, string item) { if (map.ContainsKey(id)) map[id].Remove(item); }
 
         public bool TryGet(string id, string item, out string value)
         {
@@ -436,6 +441,7 @@ namespace WyTweaks
             Ini ini = new Ini(Places.FortniteConfig);
             List<IniEdit> edits = Pending(ini);
             foreach (IniEdit e in edits) b.Remember(Id, e.Section + "|" + e.Key, ini.Get(e.Section, e.Key) ?? (ini.HasSection(e.Section) ? Missing : MissingSection));
+            if (edits.Count > 0) InGame.Remember(this, b);
             b.Save();
             string copy = Path.Combine(Places.DataDir, "GameUserSettings.original.ini");
             if (!File.Exists(copy)) File.Copy(Places.FortniteConfig, copy);
@@ -458,6 +464,7 @@ namespace WyTweaks
                     int cut = item.IndexOf('|');
                     string section = item.Substring(0, cut), key = item.Substring(cut + 1);
                     if (saved == Missing || saved == MissingSection) ini.Remove(section, key, saved == MissingSection);
+                    else if (ini.Get(section, key) == null) ini.Add(section, key, saved);   // the game took the line out in the meantime
                     else ini.Set(section, key, saved);
                 }
                 ini.Save();
@@ -494,8 +501,7 @@ namespace WyTweaks
         public static List<IniEdit> Fullscreen(Ini ini)
         {
             List<IniEdit> e = new List<IniEdit>();
-            // 0 = fullscreen, 1 = windowed fullscreen, 2 = windowed
-            e.Add(new IniEdit(Main, "FullscreenMode", "0"));
+            e.Add(WindowMode());
             e.Add(new IniEdit(Main, "LastConfirmedFullscreenMode", "0"));
             e.Add(new IniEdit(Main, "PreferredFullscreenMode", "0"));
             // Only fix the resolution when the game was in a window. A stretched
@@ -515,13 +521,19 @@ namespace WyTweaks
             return e;
         }
 
+        /// <summary>
+        /// 0 = fullscreen, 1 = windowed fullscreen, 2 = windowed. Fortnite takes the whole line out when it is
+        /// on windowed fullscreen, so without adding it the game would never go fullscreen again.
+        /// </summary>
+        static IniEdit WindowMode() { return new IniEdit(Main, "FullscreenMode", "0") { Add = true }; }
+
         /// <summary>Fullscreen at a size like "1440x1080".</summary>
         public static List<IniEdit> Resolution(string size)
         {
             string[] s = size.Split('x');
             return new List<IniEdit>
             {
-                new IniEdit(Main, "FullscreenMode", "0"), new IniEdit(Main, "LastConfirmedFullscreenMode", "0"), new IniEdit(Main, "PreferredFullscreenMode", "0"),
+                WindowMode(), new IniEdit(Main, "LastConfirmedFullscreenMode", "0"), new IniEdit(Main, "PreferredFullscreenMode", "0"),
                 new IniEdit(Main, "ResolutionSizeX", s[0]), new IniEdit(Main, "ResolutionSizeY", s[1]),
                 new IniEdit(Main, "LastUserConfirmedResolutionSizeX", s[0]), new IniEdit(Main, "LastUserConfirmedResolutionSizeY", s[1])
             };
@@ -550,27 +562,32 @@ namespace WyTweaks
 
         public static void MustBeClosed()
         {
-            if (Process.GetProcesses().Any(p => p.ProcessName.StartsWith("FortniteClient", StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException("Close Fortnite first, then try again.");
+            if (InGame.Open()) throw new InvalidOperationException("Close Fortnite first, then try again.");
         }
 
-        /// <summary>Finds the game through the Epic Games Launcher's own install list.</summary>
-        public static string FindExe()
+        /// <summary>What the Epic Games Launcher's own install list says about Fortnite, or null.</summary>
+        public static string Manifest()
         {
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
                                       @"Epic\EpicGamesLauncher\Data\Manifests");
             if (!Directory.Exists(dir)) return null;
-            foreach (string f in Directory.GetFiles(dir, "*.item"))
-            {
-                string t = File.ReadAllText(f);
-                if (!Regex.IsMatch(t, "\"AppName\"\\s*:\\s*\"Fortnite\"")) continue;
-                Match m = Regex.Match(t, "\"InstallLocation\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
-                if (!m.Success) continue;
-                string exe = Path.Combine(m.Groups[1].Value.Replace("\\\\", "\\").Replace("/", "\\"),
-                                          @"FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe");
-                if (File.Exists(exe)) return exe;
-            }
-            return null;
+            return Directory.GetFiles(dir, "*.item").Select(File.ReadAllText)
+                .FirstOrDefault(t => Regex.IsMatch(t, "\"AppName\"\\s*:\\s*\"Fortnite\"") && Exe(t) != null);
+        }
+
+        static string Exe(string manifest)
+        {
+            Match m = Regex.Match(manifest, "\"InstallLocation\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            if (!m.Success) return null;
+            string exe = Path.Combine(m.Groups[1].Value.Replace("\\\\", "\\").Replace("/", "\\"),
+                                      @"FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe");
+            return File.Exists(exe) ? exe : null;
+        }
+
+        public static string FindExe()
+        {
+            string manifest = Manifest();
+            return manifest == null ? null : Exe(manifest);
         }
 
         public static string RenderingMode()

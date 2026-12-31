@@ -88,6 +88,9 @@ namespace WyTweaks
                 string no = t.WhyNot();
                 log.AppendLine((no != null ? "n/a  " : t.IsOn() ? "on   " : "off  ") + t.Group + ": " + t.Title + (t.Chosen == null || no != null ? "" : ", " + t.Chosen) + (no != null ? " (" + no + ")" : b.Has(t.Id) ? " (set by WyTWEAKS)" : ""));
             }
+            Finding game = null;
+            try { game = InGame.Check(all, b, InGame.ReadLog(Places.FortniteLog), InGame.Open()); } catch (IOException) { }
+            if (game != null) log.AppendLine().AppendLine((game.Good ? "good " : "look ") + game.Title + ": " + game.Text);
             log.AppendLine();
             foreach (Finding f in Checkup.Run()) log.AppendLine((f.Good ? "good " : "look ") + f.Title + ": " + f.Text);
             Directory.CreateDirectory(Places.DataDir);

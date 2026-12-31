@@ -13,7 +13,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 '== 1. The code, against copies'
 & "$net\csc.exe" /nologo /target:exe "/out:$out\Tests.exe" /main:Tests "/resource:$root\source\MainWindow.xaml,MainWindow.xaml" "/resource:$root\source\Logo.xaml,Logo.xaml" "/lib:$net\WPF" `
     /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:UIAutomationTypes.dll /r:System.Xaml.dll /r:System.Management.dll /r:System.Core.dll `
-    (Get-ChildItem "$root\source\*.cs" | ForEach-Object { $_.FullName }) "$PSScriptRoot\Tests.cs"
+    (Get-ChildItem "$root\source\*.cs", "$PSScriptRoot\*.cs" | ForEach-Object { $_.FullName })
 if ($LASTEXITCODE -ne 0) { throw 'The tests did not compile' }
 & "$out\Tests.exe" "$out\code" "$PSScriptRoot\fixture.ini"
 if ($LASTEXITCODE -ne 0) { $script:bad++ }
@@ -123,7 +123,7 @@ if ($card) {
 } else { 'No network card here has these settings.' }
 
 '== 3. Someone who already uses an older version'
-foreach ($v in '1.0.0', '1.2.0', '1.3.0') {
+foreach ($v in '1.0.0', '1.2.0', '1.3.0', '1.4.0') {
     Invoke-WebRequest "https://github.com/WyNRGY/WyTWEAKS/releases/download/v$v/WyTWEAKS.zip" -OutFile "$out\old.zip" -UseBasicParsing
     Expand-Archive "$out\old.zip" "$out\old" -Force
     Check "$v applies its tweaks" ((Start-App '--apply' "$out\old\WyTWEAKS\WyTWEAKS.exe") -eq 0 -and (Get-State) -ne $before)
@@ -165,6 +165,26 @@ if ($stretch) {
     Check "a stretched resolution goes into Fortnite's settings ($x x $y)" ($x -ge 1024 -and $x / $y -lt 1.7 -and (Find-Control "Stretched resolution $x x $y"))
     Save-Screen "$out\window-stretched.png"
 } else { 'This screen has no stretched resolution to offer.' }
+
+# A program with Fortnite's name that does nothing, while the settings file gets what the real game does to it.
+$count = $(if ($stretch) { 5 } else { 4 })
+Copy-Item "$env:WINDIR\System32\PING.EXE" "$out\FortniteClient-Test.exe"
+$game = Start-Process "$out\FortniteClient-Test.exe" '-n 600 127.0.0.1' -WindowStyle Hidden -PassThru
+$good = Get-Content $cfg -Raw
+[IO.File]::WriteAllText($cfg, ($good -replace '(?m)^FullscreenMode=0\r?\n', '' -replace 'PreferredFeatureLevel=es31', 'PreferredFeatureLevel=sm6'))
+$dropped = (Get-FileHash $cfg).Hash
+Check 'the pretend game dropped two settings' ($dropped -ne [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($good))).Replace('-', ''))
+Check '--status says what is off again' ((Start-App '--status') -eq 0 -and (Get-Content "$data\report.txt" -Raw) -match "look \d of your $count in-game tweaks are off again: Real fullscreen")
+Check 'the open window notices it by itself' ($null -ne (Wait-Until 20 { Find-Control 'Put them back when I close it' }))
+Save-Screen "$out\window-game-open.png"
+Push-Button 'Put them back when I close it'
+Start-Sleep 6
+Check 'nothing is written while the game is open' ((Get-FileHash $cfg).Hash -eq $dropped)
+Stop-Process $game; [void]$game.WaitForExit(5000)
+Check 'closing the game puts the settings back' ($null -ne (Wait-Until 30 { (Get-Content $cfg -Raw) -eq $good }))
+Check 'and the card says so' ($null -ne (Wait-Until 10 { Find-Control "Your $count in-game tweaks are set" }))
+Save-Screen "$out\window-game-back.png"
+Remove-Item "$out\FortniteClient-Test.exe"
 Open-Page 'StartupTab'
 Switch-Box 'TestApp'
 Push-AndWait 'ApplyButton' 'Applied'

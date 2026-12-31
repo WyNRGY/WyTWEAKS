@@ -18,7 +18,7 @@ using System.Windows.Threading;
 
 namespace WyTweaks
 {
-    public sealed class Ui
+    public sealed partial class Ui
     {
         public readonly Window Window;
         readonly List<Tweak> tweaks = Tweaks.All();
@@ -95,6 +95,7 @@ namespace WyTweaks
                 DwmSetWindowAttribute(new WindowInteropHelper(Window).Handle, 20, ref on, 4);
             };
 
+            foreach (Tweak t in tweaks) InGame.Recall(t, backup);
             FillGuides();
             Refresh();
             ShowDesktop();
@@ -105,6 +106,7 @@ namespace WyTweaks
             InBackground(() => Checkup.Specs(), (s, error) => { if (error == null) { specs = s; if (Current == "Pc") Open("Pc"); } });
             if (!Places.LiveSystem) return;
             CheckAgain();
+            WatchGame(5);
             LookForUpdate();
         }
 
@@ -268,10 +270,13 @@ namespace WyTweaks
         void Refresh()
         {
             picks.Clear();
+            lost = InGame.Lost(tweaks, backup);
             foreach (string group in Groups.All)
             {
                 StackPanel list = Find<StackPanel>(group + "List");
                 list.Children.Clear();
+                UIElement card = group == Groups.Fortnite || group == Groups.Potato ? GameCard() : null;
+                if (card != null) list.Children.Add(card);
                 List<Tweak> mine = tweaks.Where(t => t.Group == group).ToList();
                 if (group == Groups.Startup)
                 {
@@ -300,7 +305,7 @@ namespace WyTweaks
             if (title != null)
             {
                 TextBlock head = Text(title, 14, true, false);
-                head.Margin = new Thickness(0, list.Children.Count == 0 ? 0 : 24, 0, 8);
+                head.Margin = new Thickness(0, list.Children.OfType<TextBlock>().Any() ? 24 : 0, 0, 8);
                 list.Children.Add(head);
             }
             list.Children.Add(block);
@@ -349,13 +354,14 @@ namespace WyTweaks
             AutomationProperties.SetName(pick, t.Title);
             pick.IsEnabled = no == null && !on;
             bool wanted;
-            pick.IsChecked = on || (no == null && (choice.TryGetValue(t.Id, out wanted) ? wanted : t.Recommended));
+            bool gone = lost.Contains(t);       // it was on, and Fortnite has something else now
+            pick.IsChecked = on || (no == null && (choice.TryGetValue(t.Id, out wanted) ? wanted : t.Recommended || gone));
             RoutedEventHandler changed = delegate { choice[t.Id] = pick.IsChecked == true; UpdateApply(); };
             pick.Checked += changed;
             pick.Unchecked += changed;
             picks[t] = pick;
 
-            TextBlock stateText = Text(no ?? State(t, on, ours), 13, !(on && ours), false);
+            TextBlock stateText = Text(no ?? (gone ? "Off again" : State(t, on, ours)), 13, !(on && ours), false);
             stateText.TextAlignment = TextAlignment.Right;
             StackPanel side = new StackPanel { Margin = new Thickness(24, 1, 0, 0), MinWidth = 72, MaxWidth = 140 };
             side.Children.Add(stateText);
@@ -428,31 +434,33 @@ namespace WyTweaks
         {
             StackPanel list = Find<StackPanel>("CheckList");
             list.Children.Clear();
-            foreach (Finding f in found)
-            {
-                StackPanel p = new StackPanel();
-                DockPanel head = new DockPanel();
-                TextBlock mark = Text(f.Good ? "Good" : "Look at this", 13, f.Good, false);
-                if (!f.Good) mark.Foreground = Brush("Accent");
-                DockPanel.SetDock(mark, Dock.Right);
-                head.Children.Add(mark);
-                head.Children.Add(Text(f.Title, 15, false, true));
-                p.Children.Add(head);
-                TextBlock body = Text(f.Text, 13, true, false);
-                body.Margin = new Thickness(0, 2, 0, 0);
-                p.Children.Add(body);
-                WrapPanel buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-                foreach (Button b in Buttons(f))
-                {
-                    b.Margin = new Thickness(b.Content is string && b.Style == Window.FindResource("Link") ? 4 : 2, 6, 16, 0);
-                    b.VerticalAlignment = VerticalAlignment.Center;
-                    buttons.Children.Add(b);
-                }
-                if (buttons.Children.Count > 0) p.Children.Add(buttons);
-                list.Children.Add(new Border { Background = Brush("Panel"), CornerRadius = new CornerRadius(8), Padding = new Thickness(20, 14, 20, 14), Margin = new Thickness(0, 0, 0, 8), Child = p });
-            }
+            foreach (Finding f in found) list.Children.Add(Card(f, Buttons(f)));
             int look = found.Count(f => !f.Good);
             Find<RadioButton>("PcTab").Tag = look == 0 ? "" : look.ToString();
+        }
+
+        Border Card(Finding f, IEnumerable<Button> actions)
+        {
+            StackPanel p = new StackPanel();
+            DockPanel head = new DockPanel();
+            TextBlock mark = Text(f.Good ? "Good" : "Look at this", 13, f.Good, false);
+            if (!f.Good) mark.Foreground = Brush("Accent");
+            DockPanel.SetDock(mark, Dock.Right);
+            head.Children.Add(mark);
+            head.Children.Add(Text(f.Title, 15, false, true));
+            p.Children.Add(head);
+            TextBlock body = Text(f.Text, 13, true, false);
+            body.Margin = new Thickness(0, 2, 0, 0);
+            p.Children.Add(body);
+            WrapPanel buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+            foreach (Button b in actions)
+            {
+                b.Margin = new Thickness(b.Content is string && b.Style == Window.FindResource("Link") ? 4 : 2, 6, 16, 0);
+                b.VerticalAlignment = VerticalAlignment.Center;
+                buttons.Children.Add(b);
+            }
+            if (buttons.Children.Count > 0) p.Children.Add(buttons);
+            return new Border { Background = Brush("Panel"), CornerRadius = new CornerRadius(8), Padding = new Thickness(20, 14, 20, 14), Margin = new Thickness(0, 0, 0, 8), Child = p };
         }
 
         IEnumerable<Button> Buttons(Finding f)

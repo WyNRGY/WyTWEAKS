@@ -14,7 +14,7 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 using WyTweaks;
 
-static class Tests
+static partial class Tests
 {
     static int bad;
     static void Check(string name, bool ok) { Console.WriteLine((ok ? "pass  " : "FAIL  ") + name); if (!ok) bad++; }
@@ -80,7 +80,7 @@ static class Tests
         Machine.HasUefi = () => true;
         Machine.CardMemory = () => new[] { 12282, 256 };
         Machine.Stretched = () => Native.Narrow(Modes(240, "800x600 1024x768 1280x720 1280x960 1280x1024 1440x1080 1680x1050 1920x1080"), Mode(1920, 1080, 240));
-        Places.LocalData = Path.Combine(dir, "local"); Places.LocalLow = Path.Combine(dir, "low");
+        Places.LocalData = Path.Combine(dir, "local"); Places.LocalLow = Path.Combine(dir, "low"); Places.FortniteLog = Path.Combine(dir, "FortniteGame.log");
 
         const string dx = @"Software\Microsoft\DirectX\UserGpuPreferences", mouse = @"Control Panel\Mouse",
                      sticky = @"Control Panel\Accessibility\StickyKeys", bar = @"Software\Microsoft\GameBar", dvr = @"Software\Microsoft\Windows\CurrentVersion\GameDVR";
@@ -201,6 +201,7 @@ static class Tests
         PotatoMode(cfg, t, potato, pcBefore);
         StretchedSizes();
         Choosing(cfg, t.First(x => x.Id == "fn-stretch"), potato.First(x => x.Id == "potato-textures"), pcBefore);
+        StillInTheGame(cfg, dir);
         SavedShaders(dir);
         ResizableBar();
 

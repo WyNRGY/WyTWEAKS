@@ -54,6 +54,8 @@ Tick what you want and press **Apply**. **Undo everything** puts your old settin
 | Less data to Microsoft | Only what Windows needs to stay safe and up to date. For privacy, not for FPS. Optional, asks for permission |
 | GPU scheduling, Edge only when you open it, widgets off, real shutdown, no power throttling, less reserved processor time | Optional, ask for permission |
 
+**Is it working in the game?** Fortnite sometimes drops settings. The card on top of the Fortnite page tells you when a tweak is off again and puts it back with one click, or as soon as you close the game. It also shows how Fortnite really started: the rendering mode and fullscreen, from the game's own log.
+
 **Startup apps** lists what starts together with Windows, so you can stop it. **Your PC** checks RAM speed, monitor Hz, rendering mode, internet, graphics driver, Resizable BAR, saved shaders, disk space and background apps, with a button that fixes each one as far as an app can.
 
 Clearing the saved shaders can help when Fortnite keeps stuttering after an update. It's the only thing without an undo, so the app asks first. Games build new ones.
