@@ -103,7 +103,7 @@ static partial class Tests
         Check("every tweak has its own id, a title and a description", all.Select(x => x.Id).Distinct().Count() == all.Count && all.All(x => x.Title.Length > 0 && x.Detail.Length > 0 && x.Group != null));
         Check("all ten Fortnite tweaks work with this file", t.Count(x => x.Id.StartsWith("fn-") && x.WhyNot() == null) == 10);
         Check("monitor and NVIDIA can be changed here", new[] { "hz", "nvidia", "nvidia-filter", "nvidia-hz", "startupwait" }.All(id => t.Any(x => x.Id == id)));
-        Check("all eleven tweaks that need permission are there, and never picked for you", deep.Count == 11 && deep.All(x => !x.Recommended && x.Group == Groups.System));
+        Check("all twelve tweaks that need permission are there, and never picked for you", deep.Count == 12 && deep.All(x => !x.Recommended && (x.Group == Groups.System || x.Group == Groups.Ping)));
         Check("potato mode is there, and never picked for you", potato.Count == 4 && potato.All(x => x.WhyNot() == null && !x.Recommended && !x.IsOn()));
         Check("startup apps are found, with readable names", t.Count(x => x.Group == Groups.Startup) == 4 && t.Any(x => x.Title == "Steam") && t.Any(x => x.Title == "My tool") && !t.Any(x => x.Title.Contains("1361BA")));
         Check("startup apps are never picked for you", t.Where(x => x.Group == Groups.Startup).All(x => !x.Recommended));
@@ -139,7 +139,7 @@ static partial class Tests
         Shot(Path.Combine(dir, "11-ask-hz.png"), 1080, 780, w => { w.Show("Windows"); w.ConfirmPicture(t.First(x => x.Id == "hz"), 15); });
         List<Outcome> r = Runner.Apply(t, b);
         foreach (Outcome o in r.Where(o => o.Error != null)) Console.WriteLine("  " + o.Tweak.Id + ": " + o.Error);
-        Check("Windows asks for permission once, not eleven times", asked == 1);
+        Check("Windows asks for permission once, not twelve times", asked == 1);
         Check("every tweak applies", r.Count == t.Count && r.All(o => o.Error == null) && t.All(x => x.IsOn()));
         Check("other DirectX options are kept", (string)Get(dx, "DirectXUserGlobalSettings") == "SwapEffectUpgradeEnable=1;AutoHDREnable=0;");
         Check("only the Sticky Keys shortcut bit changes", (string)Get(sticky, "Flags") == "507");
@@ -151,7 +151,7 @@ static partial class Tests
         Check("Performance mode, 240 Hz", ini.Get("D3DRHIPreference", "PreferredFeatureLevel") == "es31" && hz == 240);
         Console.WriteLine("  " + State());
         Check("NVIDIA and the whole-PC settings have the right values", State() ==
-            "card-0001-*EEE=0 card-0001-*InterruptModeration=0 card-0001-PowerSavingMode=0 diagnostics=1 edge-behind=0 edge-boost=0 faststart=0 gpu=2 reserve=10 store-behind=2 throttle=1 updates=0 widgets=0 | 0064B541=1 0084CD70=1 00CE2691=20 00E73211=1 1057EB71=1");
+            "card-0001-*EEE=0 card-0001-*InterruptModeration=0 card-0001-PowerSavingMode=0 diagnostics=1 edge-behind=0 edge-boost=0 faststart=0 first=46 first-anywhere=1 gpu=2 reserve=10 store-behind=2 throttle=1 updates=0 widgets=0 | 0064B541=1 0084CD70=1 00CE2691=20 00E73211=1 1057EB71=1");
         Check("low graphics, foliage left alone", ini.Get(m, "bShowGrass") == "False" && ini.Get("ScalabilityGroups", "sg.ShadowQuality") == "0" && ini.Get("ScalabilityGroups", "sg.TextureQuality") == "0" && ini.Get("ScalabilityGroups", "sg.FoliageQuality") == "2");
         byte[] steam = (byte[])Get(approved + "Run", "Steam");
         Check("stopped startup apps look like Task Manager did it", steam.Length == 12 && steam[0] == 3 && Get(approved + "StartupFolder", "My tool.lnk") != null);
@@ -202,6 +202,8 @@ static partial class Tests
         StretchedSizes();
         Choosing(cfg, t.First(x => x.Id == "fn-stretch"), potato.First(x => x.Id == "potato-textures"), pcBefore);
         StillInTheGame(cfg, dir);
+        PingPage(dir, pcBefore);
+        NotForTheGame(pcBefore);
         SavedShaders(dir);
         ResizableBar();
 
@@ -416,9 +418,9 @@ static partial class Tests
     // The administrator part must not write anything that isn't on its list.
     static void PermissionList()
     {
-        string[] good = { "gpu=2", "gpu=none", "updates=0", "updates=100", "reserve=10", "throttle=1", "faststart=0", "widgets=0", "edge-boost=0", "edge-behind=none", "store-behind=2", "store-behind=none", "diagnostics=1", "diagnostics=none", "card-0001-*EEE=0", "card-0012-EnableGreenEthernet=1" };
+        string[] good = { "gpu=2", "gpu=none", "updates=0", "updates=100", "reserve=10", "throttle=1", "faststart=0", "widgets=0", "edge-boost=0", "edge-behind=none", "store-behind=2", "store-behind=none", "diagnostics=1", "diagnostics=none", "card-0001-*EEE=0", "card-0012-EnableGreenEthernet=1", "first=46", "first=none", "first-anywhere=1", "first-anywhere=none" };
         string[] junk = { "", "=", "gpu", "gpu=", "gpu=9", "gpu=2 ", "gpu=2\n", "gpu=-1", "GPU=2", "updates=0x0", "updates=1000", "defender=0", "store-behind=3", "store-behind=", "diagnostics=4", "diagnostics=01", "card-0001-*EEE=none", "card-1-*EEE=0",
-                          "card-0001-NetworkAddress=0", "card-0001\\..\\0002-*EEE=0", "card-0001-*EEE\n=0", @"SOFTWARE\Microsoft=1" };
+                          "first=0", "first=changed", "first=63", "first-anywhere=2", "card-0001-NetworkAddress=0", "card-0001\\..\\0002-*EEE=0", "card-0001-*EEE\n=0", @"SOFTWARE\Microsoft=1" };
         foreach (string g in good.Where(g => !SystemSettings.Known(g))) Check("allowed: " + g, false);
         foreach (string j in junk.Where(SystemSettings.Known)) Check("refused: " + j, false);
         Check("the admin part knows its " + good.Length + " good examples and refuses " + junk.Length + " bad ones", good.All(SystemSettings.Known) && !junk.Any(SystemSettings.Known));

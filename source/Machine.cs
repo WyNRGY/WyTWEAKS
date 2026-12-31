@@ -125,7 +125,18 @@ namespace WyTweaks
             public string Path, Name, Values;
             public bool OwnKey;     // the key is only there for this setting, so undo removes it when it's empty
             public bool Card;       // a network card's setting: saved as text, and only changed when it exists
+            public bool Text;       // saved as text
+            public bool Whole;      // a key of its own, with everything Windows wants for a priority rule
         }
+
+        // Windows' own way to mark a program's packets (policy-based QoS). 46 is the mark that voice calls use.
+        const string Qos = @"SOFTWARE\Policies\Microsoft\Windows\QoS";
+        const string Mark = "DSCP Value";
+        static readonly string[] Rule =
+        {
+            "Version", "1.0", "Application Name", "FortniteClient-Win64-Shipping.exe", "Protocol", "*", "Local Port", "*", "Local IP", "*", "Local IP Prefix Length", "*",
+            "Remote Port", "*", "Remote IP", "*", "Remote IP Prefix Length", "*", "Throttle Rate", "-1"
+        };
 
         static Setting Find(string id)
         {
@@ -141,6 +152,9 @@ namespace WyTweaks
                 case "store-behind": return new Setting { Path = @"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy", Name = "LetAppsRunInBackground", Values = "0|1|2", OwnKey = true };
                 case "diagnostics": return new Setting { Path = @"SOFTWARE\Policies\Microsoft\Windows\DataCollection", Name = "AllowTelemetry", Values = "0|1|2|3" };
                 case "faststart": return new Setting { Path = @"SYSTEM\CurrentControlSet\Control\Session Manager\Power", Name = "HiberbootEnabled", Values = "0|1" };
+                case "first": return new Setting { Path = Qos + @"\WyTWEAKS Fortnite", Name = Mark, Values = "46", Text = true, Whole = true };
+                // Without this, Windows only follows the rule on company networks.
+                case "first-anywhere": return new Setting { Path = @"SYSTEM\CurrentControlSet\Services\Tcpip\QoS", Name = "Do not use NLA", Values = "0|1", Text = true, OwnKey = true };
             }
             Match card = Regex.Match(id, @"^card-(\d{4})-([*A-Za-z]+)\z");
             if (!card.Success || !CardSleep.Concat(CardWait).Contains(card.Groups[2].Value)) return null;
@@ -154,6 +168,8 @@ namespace WyTweaks
             using (RegistryKey k = Registry.LocalMachine.OpenSubKey(s.Path))
             {
                 object v = k == null ? null : k.GetValue(s.Name);
+                if (k != null && s.Whole)
+                    for (int i = 0; i < Rule.Length; i += 2) if (k.GetValue(Rule[i]) as string != Rule[i + 1]) return "changed";
                 return v == null ? None : v is int ? ((uint)(int)v).ToString() : v.ToString();
             }
         }
@@ -180,7 +196,20 @@ namespace WyTweaks
             }
             if (value != None)
             {
-                using (RegistryKey k = Registry.LocalMachine.CreateSubKey(s.Path)) k.SetValue(s.Name, int.Parse(value), RegistryValueKind.DWord);
+                using (RegistryKey k = Registry.LocalMachine.CreateSubKey(s.Path))
+                {
+                    if (s.Whole) for (int i = 0; i < Rule.Length; i += 2) k.SetValue(Rule[i], Rule[i + 1], RegistryValueKind.String);
+                    if (s.Text) k.SetValue(s.Name, value, RegistryValueKind.String);
+                    else k.SetValue(s.Name, int.Parse(value), RegistryValueKind.DWord);
+                }
+                return;
+            }
+            if (s.Whole)
+            {
+                Registry.LocalMachine.DeleteSubKey(s.Path, false);
+                bool last;
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(Qos)) last = k != null && k.ValueCount == 0 && k.SubKeyCount == 0;
+                if (last) Registry.LocalMachine.DeleteSubKey(Qos, false);
                 return;
             }
             bool empty = false;
@@ -222,9 +251,12 @@ namespace WyTweaks
         public Func<string> Blocker;
         public Func<bool> On;
         public string[] Settings;
-        public string Value;
+        public string Value;        // for all of them
+        public string[] Values;     // or one for each
 
         public SystemTweak() { Group = Groups.System; Extra = true; }
+
+        string Want(string setting) { return Values == null ? Value : Values[Array.IndexOf(Settings, setting)]; }
 
         // Version 1.2 saved GPU scheduling as "value".
         static string Item(string setting) { return setting == "gpu" ? "value" : setting; }
@@ -236,7 +268,7 @@ namespace WyTweaks
             if (Settings.Any(s => !SystemSettings.Known(s + "=" + Machine.ReadSystem(s)))) return "Another app changed this";
             return Blocker == null ? null : Blocker();
         }
-        public override bool IsOn() { return On != null ? On() : Settings.All(s => Machine.ReadSystem(s) == Value); }
+        public override bool IsOn() { return On != null ? On() : Settings.All(s => Machine.ReadSystem(s) == Want(s)); }
         public override void Apply(Backup b) { Must(ApplyAll(new List<SystemTweak> { this }, b)); }
         public override void Undo(Backup b) { Must(UndoAll(new List<SystemTweak> { this }, b)); }
 
@@ -254,7 +286,7 @@ namespace WyTweaks
             foreach (SystemTweak t in tweaks)
                 foreach (string s in t.Settings) b.Remember(t.Id, Item(s), Machine.ReadSystem(s));
             b.Save();
-            string error = Send(tweaks.SelectMany(t => t.Settings.Select(s => s + "=" + t.Value)));
+            string error = Send(tweaks.SelectMany(t => t.Settings.Select(s => s + "=" + t.Want(s))));
             return tweaks.Select(t =>
             {
                 Outcome o = new Outcome { Tweak = t, Error = error };

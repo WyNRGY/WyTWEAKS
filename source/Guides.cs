@@ -43,8 +43,10 @@ namespace WyTweaks
                 {
                     "Connect the PC to the router with a cable if you can",
                     "No cable? Join the router's 5 GHz or 6 GHz network, often the name that ends in 5G",
+                    "On Wi-Fi, switch Bluetooth off while you play if you don't need it. Both often share one antenna",
+                    "Ping jumps on Wi-Fi with a strong signal? Install the newest Wi-Fi driver from the maker of your PC or mainboard",
                     "In Fortnite, open Settings, then Game, and pick the Matchmaking Region with the lowest ping",
-                    "Pause downloads and streams on the same connection"
+                    "Pause downloads, uploads and streams on the same connection"
                 },
                 ActionLabel = "Open the Wi-Fi list", ActionUri = "ms-availablenetworks:"
             });

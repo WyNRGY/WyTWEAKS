@@ -22,11 +22,11 @@ function Find-Control($id) {
 function Test-Shown($id) { $c = Find-Control $id; $null -ne $c -and -not $c.Current.IsOffscreen }
 function Push-Button($id) { (Find-Control $id).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep 1 }
 # Presses a button that changes settings and waits until the window says it's done.
-function Push-AndWait($id, $done) {
+function Push-AndWait($id, $done, $seconds = 30) {
     (Find-Control $id).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Milliseconds 100
-    $said = Wait-Until 30 { $t = (Find-Control 'Status').Current.Name; if ($t -like "$done*") { $t } }
+    $said = Wait-Until $seconds { $t = (Find-Control 'Status').Current.Name; if ($t -like "$done*") { $t } }
     "      $id took $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s and says: $said"
     if (-not $said) { "      but the window says: $((Find-Control 'Status').Current.Name)" }
 }

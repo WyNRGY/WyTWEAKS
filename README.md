@@ -31,6 +31,16 @@ Tick what you want and press **Apply**. **Undo everything** puts your old settin
 | Fewer pixels | 3D resolution at 75% |
 | Melted textures | Light, Medium or Strong. Texture LOD bias in NVIDIA's driver, only for Fortnite. Doesn't work on every PC, and Epic never said if it's okay in tournaments |
 
+| Ping | What it changes |
+| --- | --- |
+| Wi-Fi at full power | Power saving of the Wi-Fi card off while plugged in |
+| Fortnite goes first on your network | Marks the game's packets as urgent (DSCP 46), so Wi-Fi and some routers send them before downloads. Only helps when the connection is busy. Asks for permission |
+| No sharing updates with other PCs | Delivery Optimization off. Asks for permission |
+| Network card stays awake | Energy-Efficient Ethernet and similar off. Asks for permission |
+| Network card doesn't collect packets | Interrupt moderation off. Asks for permission |
+
+**Lower my ping** turns on all of these that fit your PC with one click and tests your ping before and after. The test shows if jumps come from your Wi-Fi or from the internet, which Fortnite servers are closest, and what Fortnite itself measured in your last match. No app can change how far away the servers are.
+
 | Windows | What it changes |
 | --- | --- |
 | Monitor at its highest Hz | Goes back by itself after 15 seconds if you don't confirm the picture |
@@ -40,18 +50,14 @@ Tick what you want and press **Apply**. **Undo everything** puts your old settin
 | Faster windowed games | Windows 11's own option |
 | Calls don't turn the game down | Windows normally makes everything quieter during a voice call |
 | Transparency, animations, suggested apps and tips | Off |
-| Notifications, ad tracking, Xbox button and recording, menu delay, key repeat, End task on the taskbar, startup apps that open right away | Only if you want them |
+| Notifications, Xbox button and recording, End task on the taskbar | Only if you want them |
 
-| Power and network | What it changes |
+| Power | What it changes |
 | --- | --- |
 | High performance power plan | Windows' own plan. Not suggested on laptops, and left out on Ryzen 9 X3D, where it costs FPS |
-| USB ports, PCIe and Wi-Fi stay awake | Power saving off while plugged in |
+| USB ports and PCIe stay awake | Power saving off while plugged in |
 | All processor cores stay awake | Core parking off. Optional |
-| Network card stays awake | Energy-Efficient Ethernet and similar off. Asks for permission |
-| Network card doesn't collect packets | Interrupt moderation off. Optional, asks for permission |
-| No sharing updates with other PCs | Delivery Optimization off. Asks for permission |
 | Store apps can't run in the background | Windows 11. Microsoft only promises it for Windows Pro. Optional, asks for permission |
-| Less data to Microsoft | Only what Windows needs to stay safe and up to date. For privacy, not for FPS. Optional, asks for permission |
 | GPU scheduling, Edge only when you open it, widgets off, real shutdown, no power throttling, less reserved processor time | Optional, ask for permission |
 
 **Is it working in the game?** Fortnite sometimes drops settings. The card on top of the Fortnite page tells you when a tweak is off again and puts it back with one click, or as soon as you close the game. It also shows how Fortnite really started: the rendering mode and fullscreen, from the game's own log.
@@ -65,7 +71,7 @@ RAM speed and Resizable BAR are the two things Windows can't switch: they live i
 ## What it doesn't do
 
 - It doesn't run as admin. Only the settings for the whole PC and the restart into the BIOS need permission, and Windows asks you each time. What that part may change is a fixed list in [source/Machine.cs](source/Machine.cs).
-- It collects nothing. It only goes online to ask GitHub for a newer version, and downloads it when you press Update now.
+- It collects nothing. It goes online to ask GitHub for a newer version, and downloads it when you press Update now. The ping test pings your router and Epic's own ping servers, only when you press the button.
 - It doesn't touch Windows security, Fortnite's game files or the anti-cheat.
 - It doesn't promise extra FPS. That depends on your PC.
 

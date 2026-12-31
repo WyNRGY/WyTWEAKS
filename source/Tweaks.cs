@@ -10,10 +10,11 @@ namespace WyTweaks
     {
         public const string Fortnite = "Fortnite";
         public const string Potato = "Potato";
+        public const string Ping = "Ping";
         public const string Windows = "Windows";
         public const string System = "System";
         public const string Startup = "Startup";
-        public static readonly string[] All = { Fortnite, Potato, Windows, System, Startup };
+        public static readonly string[] All = { Fortnite, Potato, Ping, Windows, System, Startup };
     }
 
     public static class Tweaks
@@ -252,16 +253,16 @@ namespace WyTweaks
                     Ok = o => { int ms; return int.TryParse(o as string, out ms) && ms <= 50; }
                 });
             menus.AfterChange = Native.ReloadMenus;
-            all.Add(Optional(menus));
+            all.Add(Retired(menus));
 
             RegistryTweak keys = Reg("keyrepeat", Groups.Windows, "Fastest key repeat",
                 "A key you hold starts repeating sooner. You notice it when typing, not in the game",
                 Word(@"Control Panel\Keyboard", "KeyboardDelay", "0"), Word(@"Control Panel\Keyboard", "KeyboardSpeed", "31"));
             keys.AfterChange = Native.ReloadKeyRepeat;
-            all.Add(Optional(keys));
+            all.Add(Retired(keys));
 
             const string wait = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize";
-            all.Add(Optional(Reg("startupwait", Groups.Windows, "Startup apps open right away",
+            all.Add(Retired(Reg("startupwait", Groups.Windows, "Startup apps open right away",
                 "Windows holds them back for a while after you sign in. For starting the PC, not for FPS",
                 Number(wait, "StartupDelayInMSec", 0, false), Number(wait, "WaitForIdleState", 0, false))));
 
@@ -271,7 +272,7 @@ namespace WyTweaks
             all.Add(Optional(Reg("toasts", Groups.Windows, "Notifications off",
                 "No popups from any app, also not from Discord. Turn it off again to get them back",
                 Number(@"Software\Microsoft\Windows\CurrentVersion\PushNotifications", "ToastEnabled", 0, false))));
-            all.Add(Optional(Reg("tracking", Groups.Windows, "Ad tracking off",
+            all.Add(Retired(Reg("tracking", Groups.Windows, "Ad tracking off",
                 "Apps can't use your advertising ID. For privacy, not for FPS",
                 Number(@"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo", "Enabled", 0, false),
                 Number(@"Software\Microsoft\Windows\CurrentVersion\Privacy", "TailoredExperiencesWithDiagnosticDataEnabled", 0, false))));
@@ -305,7 +306,7 @@ namespace WyTweaks
             };
             yield return new PlanTweak
             {
-                Id = "wifi", Title = "Wi-Fi at full power",
+                Id = "wifi", Group = Groups.Ping, Title = "Wi-Fi at full power",
                 Detail = "Stops the Wi-Fi card from saving power, which can cause ping spikes",
                 Part = new Guid("19cbb8fa-5279-450e-9fac-8a3d5fedd0c1"), Setting = new Guid("12bbebe6-58d6-4636-95bb-3217ef867c1a"),
                 Blocker = () => NetworkInterface.GetAllNetworkInterfaces().Any(n =>
@@ -321,13 +322,19 @@ namespace WyTweaks
 
             yield return new SystemTweak
             {
-                Id = "updates", Title = "No sharing updates with other PCs",
+                Id = "updates", Group = Groups.Ping, Title = "No sharing updates with other PCs",
                 Detail = "Windows can use your internet to send updates to strangers. You still get every update yourself",
                 Settings = new[] { "updates" }, Value = "0"
             };
             yield return new SystemTweak
             {
-                Id = "card-sleep", Title = "Network card stays awake", Restart = true,
+                Id = "first", Group = Groups.Ping, Title = "Fortnite goes first on your network", Restart = true,
+                Detail = "Marks the game's traffic as urgent, like a voice call. Your Wi-Fi and some routers then send it before downloads and videos. Only helps when your internet is busy",
+                Settings = new[] { "first", "first-anywhere" }, Values = new[] { "46", "1" }
+            };
+            yield return new SystemTweak
+            {
+                Id = "card-sleep", Group = Groups.Ping, Title = "Network card stays awake", Restart = true,
                 Detail = "Turns off the power saving of the card your cable is in. It can cause small ping spikes",
                 Settings = Machine.CableSettings(SystemSettings.CardSleep), Value = "0"
             };
@@ -380,7 +387,7 @@ namespace WyTweaks
             };
             yield return new SystemTweak
             {
-                Id = "card-wait", Title = "Network card doesn't collect packets", Restart = true,
+                Id = "card-wait", Group = Groups.Ping, Title = "Network card doesn't collect packets", Restart = true,
                 Detail = "Each packet goes to Windows right away. Saves a tiny bit of delay and costs some processor time. Undo it if big downloads make the PC slow",
                 Settings = Machine.CableSettings(SystemSettings.CardWait), Value = "0"
             };
@@ -390,13 +397,13 @@ namespace WyTweaks
         /// <summary>1 is what Windows needs to stay safe and up to date. Company PCs can go down to 0, and that stays.</summary>
         static Tweak LessData()
         {
-            return new SystemTweak
+            return Retired(new SystemTweak
             {
                 Id = "diagnostics", Title = "Less data to Microsoft",
                 Detail = "Windows only sends what it needs to stay safe and up to date. For privacy, not for FPS. Windows' settings will say your organization manages this, and that's this",
                 Settings = new[] { "diagnostics" }, Value = "1",
                 On = () => { string now = Machine.ReadSystem("diagnostics"); return now == "0" || now == "1"; }
-            };
+            });
         }
 
         const string NoFso = "DISABLEDXMAXIMIZEDWINDOWEDMODE";
@@ -407,6 +414,7 @@ namespace WyTweaks
         }
 
         static Tweak Optional(Tweak t) { t.Extra = true; return t; }
+        static Tweak Retired(Tweak t) { t.Extra = t.Retired = true; return t; }
 
         /// <param name="missingIsFine">True when Windows already behaves this way without the value.</param>
         static RegEdit Number(string path, string name, int value, bool missingIsFine)

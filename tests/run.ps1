@@ -64,6 +64,8 @@ $deep = [ordered]@{
     'store-behind' = 'SOFTWARE\Policies\Microsoft\Windows\AppPrivacy', 'LetAppsRunInBackground', 2
     'diagnostics' = 'SOFTWARE\Policies\Microsoft\Windows\DataCollection', 'AllowTelemetry', 1
     'edge-boost' = 'SOFTWARE\Policies\Microsoft\Edge', 'StartupBoostEnabled', 0
+    'first' = 'SOFTWARE\Policies\Microsoft\Windows\QoS\WyTWEAKS Fortnite', 'DSCP Value', '46'
+    'first-anywhere' = 'SYSTEM\CurrentControlSet\Services\Tcpip\QoS', 'Do not use NLA', '1'
     'edge-behind' = 'SOFTWARE\Policies\Microsoft\Edge', 'BackgroundModeEnabled', 0
 }
 function Read-Deep($id) { (Get-ItemProperty "HKLM:\$($deep[$id][0])" -ErrorAction SilentlyContinue).($deep[$id][1]) }
@@ -113,6 +115,45 @@ foreach ($id in $deep.Keys) { Check "  $id" ((Read-Deep $id) -eq $deep[$id][2]) 
 Check 'and all of it goes back, also the keys that were not there' ((Start-Admin "--admin-set $back") -eq 0 -and (Get-State) -eq $before)
 if ((Get-State) -ne $before) { Compare-Object ($before -split "`n") ((Get-State) -split "`n") | Format-Table -AutoSize | Out-String }
 
+# Do Fortnite's packets really carry the mark? A small program with the game's name sends some to an
+# address that belongs to nobody (192.0.2.1), and Windows' own packet monitor looks at what leaves the PC.
+Add-Type -OutputAssembly "$out\FortniteClient-Win64-Shipping.exe" -OutputType ConsoleApplication -TypeDefinition @'
+class Sender { static void Main() {
+    using (var u = new System.Net.Sockets.UdpClient()) for (int i = 0; i < 20; i++) { u.Send(new byte[64], 64, "192.0.2.1", 47111); System.Threading.Thread.Sleep(50); }
+} }
+'@
+Copy-Item "$out\FortniteClient-Win64-Shipping.exe" "$out\Other.exe"
+function Read-Marks($program = 'FortniteClient-Win64-Shipping.exe') {
+    pktmon filter remove | Out-Null
+    pktmon filter add Test -t UDP -p 47111 | Out-Null
+    pktmon start --capture --pkt-size 128 --file-name "$out\p.etl" | Out-Null
+    & "$out\$program"
+    pktmon stop | Out-Null
+    pktmon etl2pcap "$out\p.etl" --out "$out\p.pcapng" | Out-Null
+    $bytes = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes("$out\p.pcapng"))
+    # An IPv4 header to that address and port. The mark is the first six bits of its second byte.
+    $marks = [regex]::Matches($bytes, "(?s)E(.).{14}\xC0\x00\x02\x01..\xB8\x07") | ForEach-Object { [int][char]$_.Groups[1].Value -shr 2 }
+    Remove-Item "$out\p.etl", "$out\p.pcapng" -ErrorAction SilentlyContinue
+    (@($marks | Group-Object | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', ')
+}
+"marks without the tweak: $(Read-Marks)"
+Check 'the priority rule is written' ((Start-Admin '--admin-set first=46 first-anywhere=1') -eq 0)
+"marks right after: $(Read-Marks)"
+Start-Sleep 5
+"marks 5 seconds later: $(Read-Marks)"
+gpupdate /target:computer /force
+"marks after a policy update: $(Read-Marks)"
+"marks of another program: $(Read-Marks 'Other.exe')"
+Check 'and taken out again' ((Start-Admin '--admin-set first=none first-anywhere=none') -eq 0 -and (Get-State) -eq $before)
+"marks afterwards: $(Read-Marks)"
+gpupdate /target:computer /force
+"marks after another policy update: $(Read-Marks)"
+New-NetQosPolicy -Name Probe -AppPathNameMatchCondition 'FortniteClient-Win64-Shipping.exe' -DSCPAction 46 -NetworkProfile All | Format-List | Out-String
+"marks with New-NetQosPolicy: $(Read-Marks)"
+Remove-NetQosPolicy -Name Probe -Confirm:$false
+"marks after removing it: $(Read-Marks)"
+Remove-Item "$out\FortniteClient-Win64-Shipping.exe", "$out\Other.exe"
+
 $cards = Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | Where-Object PSChildName -Match '^\d{4}$'
 $card = $cards | Where-Object { $_.GetValue('*InterruptModeration') -is [string] } | Select-Object -First 1
 if ($card) {
@@ -153,9 +194,10 @@ Save-Screen "$out\window-applied.png"
 Open-Page 'WindowsTab'
 Push-AndWait 'Undo Mouse acceleration off' 'Undid 1 tweak.'
 Check 'a single Undo only touches its own tweak' (Has (Get-State) 'Mouse\MouseSpeed = 1', 'Mouse\MouseThreshold2 = 10', 'StickyKeys\Flags = 506')
-Switch-Box 'Startup apps open right away'
+Switch-Box 'Notifications off'
 Push-AndWait 'ApplyButton' 'Applied 1 tweak.'
-Check 'startup apps open right away' (Has (Get-State) 'Serialize\StartupDelayInMSec = 0', 'Serialize\WaitForIdleState = 0')
+Check 'an optional tweak works too' (Has (Get-State) 'PushNotifications\ToastEnabled = 0')
+Check 'tweaks that do nothing for Fortnite are gone' ($null -eq (Find-Control 'Fastest key repeat') -and $null -eq (Find-Control 'Ad tracking off'))
 Open-Page 'FortniteTab'
 $stretch = Find-Control 'Stretched resolution'
 if ($stretch) {
@@ -200,13 +242,24 @@ Check 'potato mode is one click away' (@(Select-String $cfg -Pattern '^(MeshQual
 Save-Screen "$out\window-potato.png"
 Push-AndWait 'UndoButton' 'Undid'
 Check 'and one click back' ((Get-State) -eq $before)
+Open-Page 'PingTab'
+Switch-Box 'No sharing updates with other PCs'
 Open-Page 'SystemTab'
-Switch-Box 'No sharing updates with other PCs'; Switch-Box 'Real shutdown'; Switch-Box 'Edge only runs when you open it'
+Switch-Box 'Real shutdown'; Switch-Box 'Edge only runs when you open it'
 Push-AndWait 'ApplyButton' 'Applied'
 Check 'the settings that need permission work from the window' ((Read-Deep 'updates') -eq 0 -and (Read-Deep 'faststart') -eq 0 -and (Read-Deep 'edge-boost') -eq 0 -and (Read-Deep 'edge-behind') -eq 0)
 Save-Screen "$out\window-system.png"
 Push-AndWait 'UndoButton' 'Undid'
 Check 'and Undo everything puts those back too' ((Get-State) -eq $before)
+if ((Get-State) -ne $before) { Compare-Object ($before -split "`n") ((Get-State) -split "`n") | Format-Table -AutoSize | Out-String }
+Open-Page 'PingTab'
+Save-Screen "$out\window-ping.png"
+Push-AndWait 'Lower my ping' 'Applied' 100
+Check 'one click turns on every ping tweak' ((Read-Deep 'updates') -eq 0 -and (Read-Deep 'first') -eq '46' -and (Read-Deep 'first-anywhere') -eq '1')
+Save-Screen "$out\window-ping-after.png"
+[void](Wait-Until 60 { (Find-Control 'UndoButton').Current.IsEnabled })
+Push-AndWait 'UndoButton' 'Undid'
+Check 'and Undo everything puts the network back' ((Get-State) -eq $before)
 if ((Get-State) -ne $before) { Compare-Object ($before -split "`n") ((Get-State) -split "`n") | Format-Table -AutoSize | Out-String }
 Open-Page 'PcTab'
 Check 'the check-up offers to turn Performance mode on' ($null -ne (Wait-Until 20 { Find-Control 'Turn it on' }))

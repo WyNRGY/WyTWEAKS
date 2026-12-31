@@ -83,7 +83,7 @@ namespace WyTweaks
 
             foreach (Outcome o in did) log.AppendLine((o.Error == null ? "DONE    " : "FAILED  ") + o.Tweak.Title + (o.Error == null ? "" : ": " + o.Error));
             log.AppendLine();
-            foreach (Tweak t in all)
+            foreach (Tweak t in all.Where(t => !t.Retired || b.Has(t.Id)))
             {
                 string no = t.WhyNot();
                 log.AppendLine((no != null ? "n/a  " : t.IsOn() ? "on   " : "off  ") + t.Group + ": " + t.Title + (t.Chosen == null || no != null ? "" : ", " + t.Chosen) + (no != null ? " (" + no + ")" : b.Has(t.Id) ? " (set by WyTWEAKS)" : ""));

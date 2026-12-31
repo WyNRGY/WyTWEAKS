@@ -40,8 +40,9 @@ namespace WyTweaks
         {
             new[] { "Fortnite", "Fortnite", "Changes the game's own settings file. Close Fortnite before you apply", "bar" },
             new[] { "Potato", "Potato mode", "Ugly on purpose, for weak PCs or as much FPS as possible. Close Fortnite before you apply", "bar" },
+            new[] { "Ping", "Ping", "Stops what makes your ping jump. How far away the servers are is something no app can change", "bar" },
             new[] { "Windows", "Windows", "Settings that get in the way of games", "bar" },
-            new[] { "System", "Power and network", "Settings for the whole PC: power, network, graphics card and what runs in the background", "bar" },
+            new[] { "System", "Power", "Settings for the whole PC: power, graphics card and what runs in the background", "bar" },
             new[] { "Startup", "Startup apps", "Tick the apps that shouldn't start together with Windows. You can still open them yourself", "bar" },
             new[] { "Pc", "Your PC", "", "bar" },
             new[] { "Guides", "Guides", "What an app can't finish by itself, step by step", "" }
@@ -277,6 +278,7 @@ namespace WyTweaks
                 list.Children.Clear();
                 UIElement card = group == Groups.Fortnite || group == Groups.Potato ? GameCard() : null;
                 if (card != null) list.Children.Add(card);
+                if (group == Groups.Ping) AddPingCards(list);
                 List<Tweak> mine = tweaks.Where(t => t.Group == group).ToList();
                 if (group == Groups.Startup)
                 {
@@ -339,6 +341,7 @@ namespace WyTweaks
         {
             string no;
             bool on = false, ours = backup.Has(t.Id);
+            if (t.Retired && !ours) return null;
             try { no = t.WhyNot(); if (no == null) { t.FindChosen(); on = t.IsOn(); } }
             catch (Exception e) { no = e.Message; }
             // Tweaks for other Windows versions or other graphics cards would only be noise here.
@@ -443,8 +446,8 @@ namespace WyTweaks
         {
             StackPanel p = new StackPanel();
             DockPanel head = new DockPanel();
-            TextBlock mark = Text(f.Good ? "Good" : "Look at this", 13, f.Good, false);
-            if (!f.Good) mark.Foreground = Brush("Accent");
+            TextBlock mark = Text(f.Label ?? (f.Good ? "Good" : "Look at this"), 13, f.Good || f.Label != null, false);
+            if (!f.Good && f.Label == null) mark.Foreground = Brush("Accent");
             DockPanel.SetDock(mark, Dock.Right);
             head.Children.Add(mark);
             head.Children.Add(Text(f.Title, 15, false, true));

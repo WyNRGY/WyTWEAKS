@@ -14,6 +14,7 @@ namespace WyTweaks
     public sealed class Finding
     {
         public string Title, Text;
+        public string Label;    // the word on the right, when it's neither good nor bad
         public string Guide;    // id of the guide that explains the fix, or "startup" for the Startup page
         public string FixId, FixLabel;      // the tweak that fixes it, "bios" or "bios-bar" to restart into the BIOS, or "shaders"
         public string OpenLabel, OpenWhat;  // a page or program that helps
@@ -232,10 +233,7 @@ namespace WyTweaks
 
         static Finding Network()
         {
-            NetworkInterface n = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(i =>
-                i.OperationalStatus == OperationalStatus.Up &&
-                (i.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 || i.NetworkInterfaceType == NetworkInterfaceType.Ethernet) &&
-                i.GetIPProperties().GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && g.Address.ToString() != "0.0.0.0"));
+            NetworkInterface n = PingTest.Online();
             if (n == null) return null;
             long mbps = n.Speed / 1000000;
             if (n.NetworkInterfaceType == NetworkInterfaceType.Ethernet)

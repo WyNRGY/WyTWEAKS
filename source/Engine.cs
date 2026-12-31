@@ -116,6 +116,7 @@ namespace WyTweaks
         public string Title;
         public string Detail;
         public bool Extra;      // useful for some people, so not part of "recommended"
+        public bool Retired;    // does nothing for the game. Only shown to people who turned it on, so they can undo it
         public bool Restart;    // only counts after a restart
         public bool NeedsYou;   // someone has to look at the screen, so --apply leaves it out
         public List<Choice> Choices;        // null for a tweak that is only on or off

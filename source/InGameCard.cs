@@ -48,6 +48,7 @@ namespace WyTweaks
 
         void ReadLog()
         {
+            ReadLastMatch();
             InBackground(() => InGame.ReadLog(Places.FortniteLog), (run, error) => { if (error == null) ShowRun(run); });
         }
 
