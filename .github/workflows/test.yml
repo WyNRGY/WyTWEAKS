@@ -6,6 +6,25 @@ permissions:
   contents: read
 
 jobs:
+  # Two machines at the same time: one checks the code, the other one uses the real app.
+  code:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the code
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force out/code | Out-Null
+          ./tests/run.ps1 -Parts code 6>&1 | Tee-Object out/log-code.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots-code
+          path: |
+            out/**/*.png
+            out/log-code.txt
+
   test:
     runs-on: windows-2025
     timeout-minutes: 15
@@ -16,15 +35,19 @@ jobs:
         run: ./source/build.ps1
       - name: Test it
         shell: powershell
-        run: ./tests/run.ps1
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          ./tests/run.ps1 -Parts app 6>&1 | Tee-Object out/log-app.txt
       - name: Pack it and scan it for viruses
         shell: powershell
         run: ./tests/scan.ps1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: screenshots
-          path: out/**/*.png
+          name: screenshots-app
+          path: |
+            out/**/*.png
+            out/log-app.txt
       - uses: actions/upload-artifact@v7
         with:
           name: app
@@ -35,7 +58,7 @@ jobs:
             RELEASE_NOTES.md
 
   screenshots:
-    needs: test
+    needs: [code, test]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -44,22 +67,23 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: screenshots
+          pattern: screenshots-*
+          merge-multiple: true
           path: shots
-      - name: Put the pictures on their own branch
+      - name: Put the pictures and the test logs on their own branch
         run: |
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           git checkout --orphan screenshots
           git rm -rfq --cached .
-          find shots -name '*.png' -exec git add -f {} +
+          find shots -type f -exec git add -f {} +
           git commit -qm "Screenshots of ${GITHUB_SHA::7}"
           git push -f origin screenshots
 
   # On main, after the tests passed: if this version isn't out yet, publish the
   # same files that were tested. Raising the version in source/Info.cs is all it takes.
   release:
-    needs: test
+    needs: [code, test]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -136,7 +160,7 @@ jobs:
       - name: Update the real older versions from GitHub
         shell: powershell
         run: |
-          foreach ($old in '1.1.0', '1.2.0', '1.3.0', '1.4.0') { ./tests/update.ps1 -Site 'https://github.com/WyNRGY/WyTWEAKS/releases/' -Want (Get-Content app/update.txt)[1] -From $old }
+          foreach ($old in '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0') { ./tests/update.ps1 -Site 'https://github.com/WyNRGY/WyTWEAKS/releases/' -Want (Get-Content app/update.txt)[1] -From $old }
       - name: Take the release back
         if: failure()
         shell: bash

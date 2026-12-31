@@ -1,5 +1,7 @@
 # Tests WyTWEAKS. Meant for a throwaway machine (GitHub Actions): from part 2 on it
-# runs the real WyTWEAKS.exe and changes that machine's real settings.
+# runs the real WyTWEAKS.exe and changes that machine's real settings. GitHub runs part 1 (code)
+# and the rest (app) at the same time, on two machines.
+param([ValidateSet('code', 'app')][string[]]$Parts = ('code', 'app'))
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This changes real settings, so it only runs on GitHub Actions.' }
 $root = Split-Path $PSScriptRoot
@@ -11,6 +13,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 . "$PSScriptRoot\window.ps1"
 
 '== 1. The code, against copies'
+if ($Parts -contains 'code') {
 & "$net\csc.exe" /nologo /target:exe "/out:$out\Tests.exe" /main:Tests "/resource:$root\source\MainWindow.xaml,MainWindow.xaml" "/resource:$root\source\Logo.xaml,Logo.xaml" "/lib:$net\WPF" `
     /r:PresentationFramework.dll /r:PresentationCore.dll /r:WindowsBase.dll /r:UIAutomationTypes.dll /r:System.Xaml.dll /r:System.Management.dll /r:System.Core.dll `
     (Get-ChildItem "$root\source\*.cs", "$PSScriptRoot\*.cs" | ForEach-Object { $_.FullName })
@@ -18,6 +21,8 @@ if ($LASTEXITCODE -ne 0) { throw 'The tests did not compile' }
 & "$out\Tests.exe" "$out\code" "$PSScriptRoot\fixture.ini"
 if ($LASTEXITCODE -ne 0) { $script:bad++ }
 Remove-Item "$out\Tests.exe"
+} else { 'On the other machine.' }
+if ($Parts -notcontains 'app') { if ($script:bad) { throw 'The code has failed checks' }; return }
 
 '== 2. The real app, on this machine'
 $cfg = "$env:LOCALAPPDATA\FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini"
@@ -164,7 +169,7 @@ if ($card) {
 } else { 'No network card here has these settings.' }
 
 '== 3. Someone who already uses an older version'
-foreach ($v in '1.0.0', '1.2.0', '1.3.0', '1.4.0') {
+foreach ($v in '1.0.0', '1.2.0', '1.3.0', '1.4.0', '1.5.0') {
     Invoke-WebRequest "https://github.com/WyNRGY/WyTWEAKS/releases/download/v$v/WyTWEAKS.zip" -OutFile "$out\old.zip" -UseBasicParsing
     Expand-Archive "$out\old.zip" "$out\old" -Force
     Check "$v applies its tweaks" ((Start-App '--apply' "$out\old\WyTWEAKS\WyTWEAKS.exe") -eq 0 -and (Get-State) -ne $before)

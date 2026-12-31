@@ -174,7 +174,7 @@ namespace WyTweaks
                 return new Finding
                 {
                     Title = r.Wifi ? "Your Wi-Fi makes your ping jump" : "Your ping jumps before it leaves your home",
-                    Text = "Pings to your own router: " + Slow(r.Home) + (r.Wifi ? " A cable to the router always fixes this." : " Restart the router and try another cable.") + Close(r),
+                    Text = "Pings to your own router: " + Slow(r.Home) + (r.Wifi ? " A cable to the router is the sure fix." : " Restart the router and try another cable.") + Close(r),
                     Guide = "internet"
                 };
             if (r.Far.Jumps)
