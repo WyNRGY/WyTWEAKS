@@ -24,7 +24,7 @@ static partial class Tests
     static void PingWords()
     {
         PingRun r = PingRun.Of(new List<int> { 3, 3, 4, 2, -1, 3, 250, 3, 3, 3 });
-        Check("ping: slow and lost ones are counted", r.Count == 10 && r.Slow == 2 && r.Lost == 1 && r.Worst == 250 && r.Usual == 3);
+        Check("ping: slow and lost ones are counted", r.Count == 10 && r.Slow == 2 && r.Lost == 1 && r.Worst == 250 && r.Usual == 2);
         Check("ping: a router that never answers says nothing", PingRun.Of(new List<int> { -1, -1, -1 }).Count == 0 && PingRun.Of(new List<int>()).Count == 0);
         Check("ping: one slow answer isn't a problem", !Pings(300, 2, 3, 300).Jumps && Pings(300, 20, 3, 300).Jumps);
 

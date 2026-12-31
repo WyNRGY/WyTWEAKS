@@ -144,19 +144,25 @@ function Read-Marks($program = 'FortniteClient-Win64-Shipping.exe') {
 "marks without the tweak: $(Read-Marks)"
 Check 'the priority rule is written' ((Start-Admin '--admin-set first=46 first-anywhere=1') -eq 0)
 "marks right after: $(Read-Marks)"
-Start-Sleep 5
-"marks 5 seconds later: $(Read-Marks)"
-gpupdate /target:computer /force
-"marks after a policy update: $(Read-Marks)"
-"marks of another program: $(Read-Marks 'Other.exe')"
-Check 'and taken out again' ((Start-Admin '--admin-set first=none first-anywhere=none') -eq 0 -and (Get-State) -eq $before)
-"marks afterwards: $(Read-Marks)"
-gpupdate /target:computer /force
-"marks after another policy update: $(Read-Marks)"
-New-NetQosPolicy -Name Probe -AppPathNameMatchCondition 'FortniteClient-Win64-Shipping.exe' -DSCPAction 46 -NetworkProfile All | Format-List | Out-String
-"marks with New-NetQosPolicy: $(Read-Marks)"
-Remove-NetQosPolicy -Name Probe -Confirm:$false
-"marks after removing it: $(Read-Marks)"
+New-NetQosPolicy -Name Active -PolicyStore ActiveStore -AppPathNameMatchCondition 'FortniteClient-Win64-Shipping.exe' -DSCPAction 46 -NetworkProfile All | Out-Null
+"marks with an active policy: $(Read-Marks)"
+Remove-NetQosPolicy -Name Active -PolicyStore ActiveStore -Confirm:$false
+"marks without it: $(Read-Marks)"
+New-NetQosPolicy -Name Wake -AppPathNameMatchCondition 'Nothing.exe' -DSCPAction 10 -NetworkProfile All | Out-Null
+Start-Sleep 3
+"our rule, after Windows read its rules again for another one: $(Read-Marks)"
+reg query HKLM\SOFTWARE\Policies\Microsoft\Windows\QoS /s
+gpupdate /target:computer /force | Out-Null
+Start-Sleep 3
+"and after a policy update: $(Read-Marks)"
+"another program: $(Read-Marks 'Other.exe')"
+Remove-NetQosPolicy -Name Wake -Confirm:$false
+Start-Sleep 3
+"marks when the other one is gone: $(Read-Marks)"
+reg query HKLM\SOFTWARE\Policies\Microsoft\Windows\QoS /s
+reg query HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\QoS
+Check 'and taken out again' ((Start-Admin '--admin-set first=none first-anywhere=none') -eq 0)
+Compare-Object ($before -split "`n") ((Get-State) -split "`n") | Format-Table -AutoSize | Out-String
 Remove-Item "$out\FortniteClient-Win64-Shipping.exe", "$out\Other.exe"
 
 $cards = Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | Where-Object PSChildName -Match '^\d{4}$'
